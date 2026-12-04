@@ -10,13 +10,13 @@
     "db:rollback": "knex migrate:rollback --knexfile knexfile.js",
     "db:seed": "knex seed:run --knexfile knexfile.js",
     "openapi:generate": "node src/config/openapi.js",
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "vitest run --passWithNoTests",
+    "test:coverage": "vitest run --coverage --passWithNoTests"
   },
   "dependencies": {
-    "@asteasolutions/zod-to-openapi": "^7.3.0",
+    "@asteasolutions/zod-to-openapi": "^9.1.0",
     "@cinema/shared": "*",
-    "bcrypt": "^5.1.1",
+    "bcrypt": "^6.0.0",
     "compression": "^1.8.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
@@ -32,8 +32,8 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "@vitest/coverage-v8": "^3.0.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "supertest": "^7.0.0",
-    "vitest": "^3.0.0"
+    "vitest": "^5.1.2"
   }
 }

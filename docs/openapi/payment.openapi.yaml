@@ -1,0 +1,33 @@
+openapi: 3.1.0
+info:
+  title: Cinema Payment Service API
+  version: 1.0.0
+  description: Payment service for Cinema Ticket Booking System.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://payment.cinema.local/v1
+    description: Payment service server
+paths:
+  /health:
+    get:
+      operationId: getPaymentHealth
+      summary: Health check
+      description: Returns the health status of the Payment service.
+      security: []
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '400':
+          description: Bad request
+        '500':
+          description: Internal server error

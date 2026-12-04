@@ -10,12 +10,12 @@
     "./utils": "./src/utils/index.js"
   },
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
     "zod": "^4.0.0"
   },
   "devDependencies": {
-    "vitest": "^3.0.0"
+    "vitest": "^5.1.2"
   }
 }

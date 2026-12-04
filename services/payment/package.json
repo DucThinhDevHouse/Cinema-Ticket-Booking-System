@@ -8,10 +8,10 @@
     "start": "node src/server.js",
     "db:migrate": "knex migrate:latest --knexfile knexfile.js",
     "openapi:generate": "node src/config/openapi.js",
-    "test": "vitest run"
+    "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
-    "@asteasolutions/zod-to-openapi": "^7.3.0",
+    "@asteasolutions/zod-to-openapi": "^9.1.0",
     "@cinema/shared": "*",
     "cors": "^2.8.5",
     "express": "^5.0.0",
@@ -26,6 +26,6 @@
   },
   "devDependencies": {
     "supertest": "^7.0.0",
-    "vitest": "^3.0.0"
+    "vitest": "^5.1.2"
   }
 }

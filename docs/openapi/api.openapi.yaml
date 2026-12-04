@@ -1,0 +1,33 @@
+openapi: 3.1.0
+info:
+  title: Cinema Core API
+  version: 1.0.0
+  description: Core API service for Cinema Ticket Booking System.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: https://api.cinema.local/v1
+    description: Core API server
+paths:
+  /health:
+    get:
+      operationId: getApiHealth
+      summary: Health check
+      description: Returns the health status of the Core API service.
+      security: []
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '400':
+          description: Bad request
+        '500':
+          description: Internal server error
