@@ -1,0 +1,10 @@
+extends:
+  - recommended
+
+apis:
+  api@v1:
+    root: ./api.openapi.yaml
+  payment@v1:
+    root: ./payment.openapi.yaml
+  notification@v1:
+    root: ./notification.openapi.yaml

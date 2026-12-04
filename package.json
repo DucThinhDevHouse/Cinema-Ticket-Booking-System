@@ -1,0 +1,29 @@
+{
+  "name": "cinema-ticket-booking-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cinema Ticket Booking System - SOA monorepo (React 19 SPA + Express 5 services + PostgreSQL 17)",
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "apps/*"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev:api": "npm run dev --workspace=@cinema/api",
+    "dev:payment": "npm run dev --workspace=@cinema/payment",
+    "dev:notification": "npm run dev --workspace=@cinema/notification",
+    "dev:web": "npm run dev --workspace=@cinema/web",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "test:coverage": "npm run test:coverage --workspace=@cinema/api",
+    "test:e2e": "npm --prefix e2e run test",
+    "lint": "npm run lint --workspaces --if-present",
+    "db:migrate": "npm run db:migrate --workspaces --if-present",
+    "db:seed": "npm run db:seed --workspace=@cinema/api",
+    "openapi:generate": "npm run openapi:generate --workspaces --if-present",
+    "openapi:lint": "npx @redocly/cli lint --config docs/openapi/redocly.yaml"
+  }
+}
