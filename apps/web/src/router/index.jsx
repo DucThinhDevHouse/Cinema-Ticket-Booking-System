@@ -9,6 +9,10 @@ const MovieDetailPage = lazy(() => import('@/features/movies/MovieDetailPage.jsx
 const ShowtimesPage = lazy(() => import('@/features/movies/ShowtimesPage.jsx'));
 const BookingPage = lazy(() => import('@/features/booking/BookingPage.jsx'));
 const BookingLookupPage = lazy(() => import('@/features/booking/BookingLookupPage.jsx'));
+const PaymentPage = lazy(() => import('@/features/booking/PaymentPage.jsx'));
+const TicketPage = lazy(() => import('@/features/booking/TicketPage.jsx'));
+const StaffCheckinPage = lazy(() => import('@/features/staff/StaffCheckinPage.jsx'));
+const StaffAttendeesPage = lazy(() => import('@/features/staff/StaffAttendeesPage.jsx'));
 
 function PageFallback() {
   return (
@@ -38,6 +42,10 @@ export const router = createBrowserRouter([
       { path: 'showtimes', element: withSuspense(ShowtimesPage) },
       { path: 'booking/:showtimeId', element: withSuspense(BookingPage) },
       { path: 'bookings/lookup', element: withSuspense(BookingLookupPage) },
+      { path: 'payment/:sessionId', element: withSuspense(PaymentPage) },
+      { path: 'tickets/:bookingCode', element: withSuspense(TicketPage) },
+      { path: 'staff/checkin', element: withSuspense(StaffCheckinPage) },
+      { path: 'staff/attendees', element: withSuspense(StaffAttendeesPage) },
     ],
   },
 ]);

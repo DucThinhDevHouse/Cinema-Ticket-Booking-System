@@ -1,22 +1,23 @@
-import express from 'express';
-import helmet from 'helmet';
-import pino from 'pino';
-import pinoHttp from 'pino-http';
+import { loadPaymentEnv } from './env.js';
+import { createPaymentDb } from './db.js';
+import { createPaymentApp } from './app.js';
 
-const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
-const app = express();
+const env = loadPaymentEnv();
+const db = createPaymentDb(env.PAYMENT_DATABASE_URL, env.DB_STATEMENT_TIMEOUT_MS);
 
-app.use(helmet());
-app.use(express.json({ limit: '100kb' }));
-app.use(pinoHttp({ logger }));
+async function start() {
+  await db.migrate.latest();
+  const app = createPaymentApp({ env, db });
+  app.listen(env.PAYMENT_PORT, () => {
+    console.log(JSON.stringify({
+      service: 'payment',
+      message: 'Payment service listening',
+      port: env.PAYMENT_PORT
+    }));
+  });
+}
 
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'payment', timestamp: new Date().toISOString() });
-});
-
-// TODO: Mount payment routes and OpenAPI /docs
-
-const PORT = Number(process.env.PORT || process.env.PAYMENT_PORT || 4001);
-app.listen(PORT, () => {
-  logger.info({ port: PORT }, 'Payment service started');
+start().catch((err) => {
+  console.error(err);
+  process.exit(1);
 });

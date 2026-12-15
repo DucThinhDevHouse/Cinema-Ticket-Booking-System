@@ -690,6 +690,181 @@ export function buildOpenApiDocument() {
     },
   });
 
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/bookings/{code}/ticket',
+    operationId: 'getBookingTickets',
+    tags: ['Tickets'],
+    summary: 'Get e-ticket QR codes for a booking',
+    description: 'Returns booking summary and QR tickets with private no-store cache headers.',
+    security: [],
+    request: { params: z.object({ code: bookingCodeSchema }) },
+    responses: {
+      200: {
+        description: 'Booking e-ticket details',
+        content: { 'application/json': { schema: z.object({ data: z.any() }) } },
+      },
+      400: problemResp('Invalid booking code'),
+      404: problemResp('Booking not found'),
+      500: problemResp('Internal server error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/tickets/scan',
+    operationId: 'scanTicketCode',
+    tags: ['Tickets'],
+    summary: 'Verify and check in a ticket by QR code or booking code',
+    description: 'Validates and checks in a paid ticket scoped to the staff or manager cinema.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      body: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: z.object({ code: z.string().trim().min(4).max(128) }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Ticket checked in successfully',
+        content: { 'application/json': { schema: z.object({ data: z.any() }) } },
+      },
+      401: problemResp('Authentication required'),
+      403: problemResp('Forbidden role'),
+      404: problemResp('Ticket not found or outside cinema scope'),
+      409: problemResp('Ticket already checked in'),
+      422: problemResp('Invalid check-in payload or booking status'),
+      500: problemResp('Internal server error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/tickets/showtimes',
+    operationId: 'listStaffShowtimes',
+    tags: ['Tickets'],
+    summary: 'List showtimes scoped to current staff or manager cinema',
+    description: 'Returns paginated showtimes with check-in progress counters.',
+    security: [{ bearerAuth: [] }],
+    request: { query: paginationQuerySchema },
+    responses: {
+      200: {
+        description: 'Paginated staff showtime list',
+        content: {
+          'application/json': {
+            schema: z.object({ data: z.array(z.any()), meta: PaginationMetaSchema }),
+          },
+        },
+      },
+      401: problemResp('Authentication required'),
+      403: problemResp('Forbidden role'),
+      500: problemResp('Internal server error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/api/v1/tickets/showtimes/{showtimeId}/attendees',
+    operationId: 'listShowtimeAttendees',
+    tags: ['Tickets'],
+    summary: 'List paid attendees for a showtime in staff cinema',
+    description: 'Returns allowlisted attendee records scoped to staff cinema.',
+    security: [{ bearerAuth: [] }],
+    request: {
+      params: z.object({ showtimeId: positiveIntIdSchema }),
+      query: paginationQuerySchema,
+    },
+    responses: {
+      200: {
+        description: 'Paginated attendee list',
+        content: {
+          'application/json': {
+            schema: z.object({ data: z.any(), meta: PaginationMetaSchema }),
+          },
+        },
+      },
+      401: problemResp('Authentication required'),
+      403: problemResp('Forbidden role'),
+      404: problemResp('Showtime not found or outside cinema scope'),
+      500: problemResp('Internal server error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post',
+    path: '/api/v1/webhooks/payment',
+    operationId: 'receivePaymentWebhook',
+    tags: ['Webhooks'],
+    summary: 'Receive HMAC signed payment webhook from Payment Service',
+    description: 'Verifies HMAC-SHA256 signature, 5 minute timestamp window, and event replay protection.',
+    security: [],
+    request: {
+      headers: z.object({
+        'x-webhook-signature': z.string(),
+        'x-webhook-timestamp': z.string(),
+        'x-webhook-event-id': z.string(),
+      }),
+      body: {
+        required: true,
+        content: {
+          'application/json': {
+            schema: z.object({
+              bookingId: z.union([z.number().int(), z.string()]).optional(),
+              bookingCode: z.string().optional(),
+              status: z.string(),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Webhook processed',
+        content: { 'application/json': { schema: z.object({ data: z.any() }) } },
+      },
+      401: problemResp('Invalid or expired HMAC signature'),
+      404: problemResp('Booking not found'),
+      409: problemResp('Duplicate webhook event'),
+      500: problemResp('Internal server error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/share/movies/{slug}',
+    operationId: 'renderMovieSharePage',
+    tags: ['SSR Share'],
+    summary: 'Render SSR Open Graph share page for a movie',
+    description: 'Returns server-rendered HTML with Open Graph tags and escaped metadata.',
+    security: [],
+    request: { params: z.object({ slug: z.string().min(1) }) },
+    responses: {
+      200: { description: 'Rendered HTML page', content: { 'text/html': { schema: z.string() } } },
+      404: { description: 'Movie not found', content: { 'text/html': { schema: z.string() } } },
+      500: problemResp('Internal server error'),
+    },
+  });
+
+  registry.registerPath({
+    method: 'get',
+    path: '/share/showtimes/{id}',
+    operationId: 'renderShowtimeSharePage',
+    tags: ['SSR Share'],
+    summary: 'Render SSR Open Graph share page for a showtime',
+    description: 'Returns server-rendered HTML with Open Graph tags and Vietnam formatted currency/time.',
+    security: [],
+    request: { params: z.object({ id: positiveIntIdSchema }) },
+    responses: {
+      200: { description: 'Rendered HTML page', content: { 'text/html': { schema: z.string() } } },
+      404: { description: 'Showtime not found', content: { 'text/html': { schema: z.string() } } },
+      500: problemResp('Internal server error'),
+    },
+  });
+
   const generator = new OpenApiGeneratorV31(registry.definitions);
   return generator.generateDocument({
     openapi: '3.1.0',
@@ -715,6 +890,9 @@ export function buildOpenApiDocument() {
       { name: 'Showtimes', description: 'Showtime filtering, live seat map, and temporary seat holds' },
       { name: 'Pricing', description: 'Ticket and concession price calculation' },
       { name: 'Bookings', description: 'Customer & Guest ticket booking, lookup, and cancellation' },
+      { name: 'Tickets', description: 'E-ticket QR retrieval, staff check-in, and cinema-scoped attendee lists' },
+      { name: 'Webhooks', description: 'HMAC-SHA256 signed server-to-server payment webhooks' },
+      { name: 'SSR Share', description: 'Server-side rendered Open Graph movie and showtime share pages' },
     ],
   });
 }

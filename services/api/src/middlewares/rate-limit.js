@@ -25,3 +25,11 @@ export const bookingLookupLimiter = rateLimit({
   legacyHeaders: false,
   skip: isTest,
 });
+
+export const checkinLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 60,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skip: isTest,
+});

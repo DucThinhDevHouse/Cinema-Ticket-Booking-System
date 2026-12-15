@@ -22,6 +22,12 @@ tags:
     description: Ticket and concession price calculation
   - name: Bookings
     description: Customer & Guest ticket booking, lookup, and cancellation
+  - name: Tickets
+    description: E-ticket QR retrieval, staff check-in, and cinema-scoped attendee lists
+  - name: Webhooks
+    description: HMAC-SHA256 signed server-to-server payment webhooks
+  - name: SSR Share
+    description: Server-side rendered Open Graph movie and showtime share pages
 components:
   securitySchemes:
     bearerAuth:
@@ -1543,6 +1549,384 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/bookings/{code}/ticket:
+    get:
+      operationId: getBookingTickets
+      tags:
+        - Tickets
+      summary: Get e-ticket QR codes for a booking
+      description: Returns booking summary and QR tickets with private no-store cache headers.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            pattern: ^CNM-[A-Z0-9]{6,10}$
+          required: true
+          name: code
+          in: path
+      responses:
+        "200":
+          description: Booking e-ticket details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {}
+        "400":
+          description: Invalid booking code
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Booking not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/tickets/scan:
+    post:
+      operationId: scanTicketCode
+      tags:
+        - Tickets
+      summary: Verify and check in a ticket by QR code or booking code
+      description: Validates and checks in a paid ticket scoped to the staff or manager cinema.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                code:
+                  type: string
+                  minLength: 4
+                  maxLength: 128
+              required:
+                - code
+      responses:
+        "200":
+          description: Ticket checked in successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {}
+        "401":
+          description: Authentication required
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Forbidden role
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Ticket not found or outside cinema scope
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Ticket already checked in
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Invalid check-in payload or booking status
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/tickets/showtimes:
+    get:
+      operationId: listStaffShowtimes
+      tags:
+        - Tickets
+      summary: List showtimes scoped to current staff or manager cinema
+      description: Returns paginated showtimes with check-in progress counters.
+      security:
+        - bearerAuth: []
+      parameters:
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 12
+          required: false
+          name: pageSize
+          in: query
+      responses:
+        "200":
+          description: Paginated staff showtime list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: {}
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+                required:
+                  - data
+                  - meta
+        "401":
+          description: Authentication required
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Forbidden role
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/tickets/showtimes/{showtimeId}/attendees:
+    get:
+      operationId: listShowtimeAttendees
+      tags:
+        - Tickets
+      summary: List paid attendees for a showtime in staff cinema
+      description: Returns allowlisted attendee records scoped to staff cinema.
+      security:
+        - bearerAuth: []
+      parameters:
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: showtimeId
+          in: path
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 12
+          required: false
+          name: pageSize
+          in: query
+      responses:
+        "200":
+          description: Paginated attendee list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {}
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+                required:
+                  - meta
+        "401":
+          description: Authentication required
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Forbidden role
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Showtime not found or outside cinema scope
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/webhooks/payment:
+    post:
+      operationId: receivePaymentWebhook
+      tags:
+        - Webhooks
+      summary: Receive HMAC signed payment webhook from Payment Service
+      description: Verifies HMAC-SHA256 signature, 5 minute timestamp window, and event replay protection.
+      security: []
+      parameters:
+        - schema:
+            type: string
+          required: true
+          name: x-webhook-signature
+          in: header
+        - schema:
+            type: string
+          required: true
+          name: x-webhook-timestamp
+          in: header
+        - schema:
+            type: string
+          required: true
+          name: x-webhook-event-id
+          in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                bookingId:
+                  anyOf:
+                    - type: integer
+                    - type: string
+                bookingCode:
+                  type: string
+                status:
+                  type: string
+              required:
+                - status
+      responses:
+        "200":
+          description: Webhook processed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: {}
+        "401":
+          description: Invalid or expired HMAC signature
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Booking not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Duplicate webhook event
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /share/movies/{slug}:
+    get:
+      operationId: renderMovieSharePage
+      tags:
+        - SSR Share
+      summary: Render SSR Open Graph share page for a movie
+      description: Returns server-rendered HTML with Open Graph tags and escaped metadata.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+          required: true
+          name: slug
+          in: path
+      responses:
+        "200":
+          description: Rendered HTML page
+          content:
+            text/html:
+              schema:
+                type: string
+        "404":
+          description: Movie not found
+          content:
+            text/html:
+              schema:
+                type: string
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /share/showtimes/{id}:
+    get:
+      operationId: renderShowtimeSharePage
+      tags:
+        - SSR Share
+      summary: Render SSR Open Graph share page for a showtime
+      description: Returns server-rendered HTML with Open Graph tags and Vietnam formatted currency/time.
+      security: []
+      parameters:
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: Rendered HTML page
+          content:
+            text/html:
+              schema:
+                type: string
+        "404":
+          description: Showtime not found
+          content:
+            text/html:
+              schema:
+                type: string
         "500":
           description: Internal server error
           content:

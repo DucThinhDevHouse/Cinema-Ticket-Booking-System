@@ -1,22 +1,15 @@
-import express from 'express';
-import helmet from 'helmet';
-import pino from 'pino';
-import pinoHttp from 'pino-http';
+import { loadNotificationEnv } from './env.js';
+import { createMailTransport } from './mailer.js';
+import { createNotificationApp } from './app.js';
 
-const logger = pino({ level: process.env.LOG_LEVEL || 'info' });
-const app = express();
+const env = loadNotificationEnv();
+const transporter = createMailTransport(env);
+const app = createNotificationApp({ env, transporter });
 
-app.use(helmet());
-app.use(express.json({ limit: '100kb' }));
-app.use(pinoHttp({ logger }));
-
-app.get('/health', (_req, res) => {
-  res.json({ status: 'ok', service: 'notification', timestamp: new Date().toISOString() });
-});
-
-// TODO: Mount notification routes (verify email, e-ticket with QR, booking cancel) and OpenAPI /docs
-
-const PORT = Number(process.env.PORT || process.env.NOTIFICATION_PORT || 4002);
-app.listen(PORT, () => {
-  logger.info({ port: PORT }, 'Notification service started');
+app.listen(env.NOTIFICATION_PORT, () => {
+  console.log(JSON.stringify({
+    service: 'notification',
+    message: 'Notification service listening',
+    port: env.NOTIFICATION_PORT
+  }));
 });

@@ -48,9 +48,12 @@ export function createMemoryStore() {
     bookings: [],
     bookingSeats: [],
     bookingConcessions: [],
+    tickets: [],
+    webhookEvents: new Set(),
     idempotencyKeys: new Map(),
     nextBookingId: 1,
     nextHoldId: 1,
+    nextTicketId: 1,
   };
 
   const genreById = new Map(state.genres.map((g) => [g.id, g]));
@@ -630,6 +633,191 @@ export function createMemoryStore() {
       return {
         booking: hydrateBooking(booking),
         cancellation: policy,
+      };
+    },
+
+    async isWebhookEventProcessed(eventId) {
+      return state.webhookEvents.has(String(eventId));
+    },
+
+    async markWebhookEventProcessed(eventId) {
+      state.webhookEvents.add(String(eventId));
+    },
+
+    async applyPaymentWebhook({ bookingId, bookingCode, status }) {
+      const booking = state.bookings.find(
+        (b) =>
+          (bookingId !== undefined && bookingId !== null && Number(b.id) === Number(bookingId)) ||
+          (bookingCode && b.bookingCode === String(bookingCode).trim().toUpperCase())
+      );
+      if (!booking) return null;
+
+      const nextStatus =
+        status === 'SUCCEEDED'
+          ? BOOKING_STATUSES.PAID
+          : status === 'REFUNDED'
+            ? BOOKING_STATUSES.CANCELLED
+            : BOOKING_STATUSES.EXPIRED;
+      booking.status = nextStatus;
+
+      if (nextStatus === BOOKING_STATUSES.PAID) {
+        const existing = state.tickets.filter((t) => t.bookingId === booking.id);
+        if (existing.length === 0) {
+          const seats = state.bookingSeats.filter((bs) => bs.bookingId === booking.id);
+          for (const seat of seats) {
+            state.tickets.push({
+              id: state.nextTicketId++,
+              bookingId: booking.id,
+              qrCode: `QR-${booking.bookingCode}-${seat.seatCode}`,
+              seatCode: seat.seatCode,
+              checkedInAt: null,
+              checkedInBy: null,
+            });
+          }
+        }
+      }
+
+      const tickets = state.tickets.filter((t) => t.bookingId === booking.id);
+      return { booking: hydrateBooking(booking), tickets };
+    },
+
+    async getBookingTicketsByCode(code) {
+      const normalized = String(code ?? '').trim().toUpperCase();
+      const booking = state.bookings.find((b) => b.bookingCode === normalized);
+      if (!booking) return null;
+      const tickets = state.tickets.filter((t) => t.bookingId === booking.id);
+      return { booking: hydrateBooking(booking), tickets };
+    },
+
+    async findTicketByCode(code) {
+      const normalized = String(code ?? '').trim();
+      const ticket = state.tickets.find((t) => {
+        if (t.qrCode === normalized) return true;
+        const b = state.bookings.find((bk) => bk.id === t.bookingId);
+        return Boolean(b && b.bookingCode === normalized.toUpperCase());
+      });
+      if (!ticket) return null;
+
+      const booking = state.bookings.find((b) => b.id === ticket.bookingId);
+      const showtime = booking ? state.showtimes.find((s) => s.id === booking.showtimeId) : null;
+      if (!booking || !showtime) return null;
+
+      const movie = movieById.get(showtime.movieId);
+      const cinema = cinemaById.get(showtime.cinemaId);
+      const room = roomById.get(showtime.roomId);
+
+      return {
+        ticketId: ticket.id,
+        bookingId: booking.id,
+        qrCode: ticket.qrCode,
+        seatCode: ticket.seatCode,
+        checkedInAt: ticket.checkedInAt,
+        bookingCode: booking.bookingCode,
+        bookingStatus: booking.status,
+        customerName: booking.customerName,
+        showtimeId: showtime.id,
+        roomName: room?.name || '',
+        showtimeStart: showtime.startTime,
+        cinemaId: showtime.cinemaId,
+        cinemaName: cinema?.name || '',
+        movieTitle: movie?.title || '',
+      };
+    },
+
+    async resolveShowtimeCinemaId(showtimeId) {
+      const st = state.showtimes.find((s) => s.id === Number(showtimeId));
+      return st ? st.cinemaId : null;
+    },
+
+    async markTicketCheckedIn({ ticketId, bookingId, staffUserId }) {
+      const now = new Date().toISOString();
+      const ticket = state.tickets.find((t) => t.id === Number(ticketId));
+      if (ticket) {
+        ticket.checkedInAt = now;
+        ticket.checkedInBy = staffUserId;
+      }
+      const booking = state.bookings.find((b) => b.id === Number(bookingId));
+      if (booking) {
+        booking.isCheckedIn = true;
+      }
+      return now;
+    },
+
+    async listCinemaShowtimesForCheckin({ cinemaId = null, page = 1, pageSize = 20 }) {
+      const filtered = state.showtimes
+        .filter((st) => cinemaId === null || Number(st.cinemaId) === Number(cinemaId))
+        .sort((a, b) => new Date(a.startTime).getTime() - new Date(b.startTime).getTime());
+
+      const total = filtered.length;
+      const offset = (page - 1) * pageSize;
+      const items = filtered.slice(offset, offset + pageSize).map((st) => {
+        const movie = movieById.get(st.movieId);
+        const cinema = cinemaById.get(st.cinemaId);
+        const room = roomById.get(st.roomId);
+        const validBookingIds = new Set(
+          state.bookings
+            .filter((b) => b.showtimeId === st.id && b.status === BOOKING_STATUSES.PAID)
+            .map((b) => b.id)
+        );
+        const stTickets = state.tickets.filter((t) => validBookingIds.has(t.bookingId));
+        return {
+          showtimeId: st.id,
+          cinemaId: st.cinemaId,
+          cinemaName: cinema?.name || '',
+          roomName: room?.name || '',
+          movieTitle: movie?.title || '',
+          showtimeStart: st.startTime,
+          totalTickets: stTickets.length,
+          checkedInCount: stTickets.filter((t) => Boolean(t.checkedInAt)).length,
+        };
+      });
+
+      return { items, total };
+    },
+
+    async listShowtimeAttendees({ showtimeId, page = 1, pageSize = 20 }) {
+      const st = state.showtimes.find((s) => s.id === Number(showtimeId));
+      if (!st) return null;
+
+      const movie = movieById.get(st.movieId);
+      const cinema = cinemaById.get(st.cinemaId);
+      const room = roomById.get(st.roomId);
+      const validBookings = new Map(
+        state.bookings
+          .filter((b) => b.showtimeId === st.id && b.status === BOOKING_STATUSES.PAID)
+          .map((b) => [b.id, b])
+      );
+      const all = state.tickets
+        .filter((t) => validBookings.has(t.bookingId))
+        .sort((a, b) => a.seatCode.localeCompare(b.seatCode))
+        .map((t) => {
+          const b = validBookings.get(t.bookingId);
+          return {
+            ticketId: t.id,
+            bookingCode: b.bookingCode,
+            seatCode: t.seatCode,
+            customerName: b.customerName,
+            customerEmail: b.customerEmail,
+            bookingStatus: b.status,
+            checkedInAt: t.checkedInAt,
+          };
+        });
+
+      const total = all.length;
+      const offset = (page - 1) * pageSize;
+      return {
+        showtime: {
+          showtimeId: st.id,
+          cinemaId: st.cinemaId,
+          cinemaName: cinema?.name || '',
+          roomName: room?.name || '',
+          movieTitle: movie?.title || '',
+          showtimeStart: st.startTime,
+          totalTickets: total,
+          checkedInCount: all.filter((item) => Boolean(item.checkedInAt)).length,
+        },
+        attendees: all.slice(offset, offset + pageSize),
+        total,
       };
     },
 

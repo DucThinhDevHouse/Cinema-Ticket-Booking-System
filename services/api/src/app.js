@@ -16,8 +16,11 @@ import { createCinemasRouter } from './modules/cinemas/cinemas.routes.js';
 import { createShowtimesRouter } from './modules/showtimes/showtimes.routes.js';
 import { createPricingRouter } from './modules/pricing/pricing.routes.js';
 import { createBookingsRouter } from './modules/bookings/bookings.routes.js';
+import { createTicketsRouter } from './modules/tickets/tickets.routes.js';
+import { createPaymentWebhookRouter } from './modules/webhooks/payment-webhook.routes.js';
+import { createSsrRouter } from './modules/ssr/ssr.routes.js';
 
-export function createApp({ store: customStore, useMemory = false } = {}) {
+export function createApp({ store: customStore, useMemory = false, webhookSecret, fetchImpl } = {}) {
   const app = express();
   const store = customStore ?? createStore({ useMemory });
   const openApiDoc = buildOpenApiDocument();
@@ -45,7 +48,14 @@ export function createApp({ store: customStore, useMemory = false } = {}) {
   );
   app.use(compression());
   app.use(cookieParser());
-  app.use(express.json({ limit: '100kb' }));
+  app.use(
+    express.json({
+      limit: '100kb',
+      verify: (req, _res, buf) => {
+        req.rawBody = buf.toString('utf8');
+      },
+    })
+  );
   app.use('/api', globalLimiter);
 
   app.get('/health', (_req, res) => {
@@ -70,7 +80,11 @@ export function createApp({ store: customStore, useMemory = false } = {}) {
   v1.use(createShowtimesRouter(store));
   v1.use(createPricingRouter(store));
   v1.use(createBookingsRouter(store));
+  v1.use(createTicketsRouter(store));
+  v1.use(createPaymentWebhookRouter(store, { webhookSecret, fetchImpl }));
   app.use('/api/v1', v1);
+
+  app.use('/share', createSsrRouter(store));
 
   app.use(notFound);
   app.use(errorHandler);
