@@ -16,6 +16,7 @@ import {
   ValidationError,
 } from '../errors/app-error.js';
 import { buildSampleDataset } from './sample-data.js';
+import { createMemoryAuthAdminMethods } from './auth-admin.memory.js';
 
 function normalizeContact(value) {
   return String(value ?? '').trim().toLowerCase();
@@ -632,6 +633,16 @@ export function createMemoryStore() {
         cancellation: policy,
       };
     },
+
+    ...createMemoryAuthAdminMethods({
+      state,
+      genreById,
+      cinemaById,
+      roomById,
+      movieById,
+      hydrateMovie,
+      hydrateShowtime,
+    }),
 
     // Helper for tests to adjust showtime startTime or booking status
     _state: state,

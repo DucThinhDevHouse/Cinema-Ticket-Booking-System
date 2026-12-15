@@ -15,6 +15,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '../errors/app-error.js';
+import { createKnexAuthAdminMethods } from './auth-admin.knex.js';
 
 const MOVIE_SORT_COLUMNS = {
   releaseDate: 'release_date',
@@ -797,5 +798,7 @@ export function createKnexStore(db) {
         return { booking: hydrated, cancellation: policy };
       });
     },
+
+    ...createKnexAuthAdminMethods(db),
   };
 }

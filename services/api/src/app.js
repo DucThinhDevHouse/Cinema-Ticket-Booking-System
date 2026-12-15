@@ -16,6 +16,8 @@ import { createCinemasRouter } from './modules/cinemas/cinemas.routes.js';
 import { createShowtimesRouter } from './modules/showtimes/showtimes.routes.js';
 import { createPricingRouter } from './modules/pricing/pricing.routes.js';
 import { createBookingsRouter } from './modules/bookings/bookings.routes.js';
+import { createAuthRouter } from './modules/auth/auth.routes.js';
+import { createAdminRouter } from './modules/admin/admin.routes.js';
 
 export function createApp({ store: customStore, useMemory = false } = {}) {
   const app = express();
@@ -65,6 +67,8 @@ export function createApp({ store: customStore, useMemory = false } = {}) {
 
   // Core Booking & Catalog API v1
   const v1 = express.Router();
+  v1.use(createAuthRouter(store));
+  v1.use(createAdminRouter(store));
   v1.use(createMoviesRouter(store));
   v1.use(createCinemasRouter(store));
   v1.use(createShowtimesRouter(store));

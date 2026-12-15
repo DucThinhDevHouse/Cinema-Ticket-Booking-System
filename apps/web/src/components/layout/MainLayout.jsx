@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Link, NavLink, Outlet } from 'react-router';
-import { Film, Menu, Ticket, X } from 'lucide-react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router';
+import { Film, LogOut, Menu, ShieldCheck, Ticket, User, X } from 'lucide-react';
 import { SearchAutocomplete } from '@/components/common/SearchAutocomplete.jsx';
+import { useAuth } from '@/contexts/AuthContext.jsx';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Trang chủ', end: true },
@@ -12,6 +13,13 @@ const NAV_ITEMS = [
 
 export function MainLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
+  const { user, isAuthenticated, logout } = useAuth();
+  const navigate = useNavigate();
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/');
+  };
 
   return (
     <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900">
@@ -51,9 +59,52 @@ export function MainLayout() {
           </div>
 
           <div className="flex items-center gap-2">
+            {isAuthenticated ? (
+              <>
+                {(user?.role === 'admin' || user?.role === 'manager') && (
+                  <Link
+                    to="/admin"
+                    className="hidden items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 sm:inline-flex"
+                  >
+                    <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                    <span>Quản trị</span>
+                  </Link>
+                )}
+                <Link
+                  to="/profile"
+                  className="hidden items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:inline-flex"
+                >
+                  <User className="h-4 w-4 text-rose-600" aria-hidden="true" />
+                  <span className="max-w-28 truncate">{user?.fullName}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  aria-label="Đăng xuất"
+                  className="hidden items-center justify-center rounded-lg border border-slate-300 p-2 text-slate-700 hover:bg-slate-50 sm:inline-flex"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  to="/login"
+                  className="hidden rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:inline-flex"
+                >
+                  Đăng nhập
+                </Link>
+                <Link
+                  to="/register"
+                  className="hidden rounded-lg bg-rose-600 px-3 py-2 text-sm font-medium text-white hover:bg-rose-700 sm:inline-flex"
+                >
+                  Đăng ký
+                </Link>
+              </>
+            )}
             <Link
               to="/bookings/lookup"
-              className="hidden items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:inline-flex md:hidden lg:inline-flex"
+              className="hidden items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 lg:inline-flex"
             >
               <Ticket className="h-4 w-4 text-rose-600" aria-hidden="true" />
               <span>Vé của tôi</span>
