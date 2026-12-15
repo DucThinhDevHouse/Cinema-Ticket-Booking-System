@@ -6,17 +6,17 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 
 COPY package.json ./
 COPY packages/shared/package.json ./packages/shared/
-COPY apps/web/package.json ./apps/web/
+COPY frontend/package.json ./frontend/
 
 RUN npm install --workspace=@cinema/shared --workspace=@cinema/web
 
 COPY packages/shared ./packages/shared
-COPY apps/web ./apps/web
+COPY frontend ./frontend
 
 RUN npm run build --workspace=@cinema/web
 
 FROM nginx:1.27-alpine
-COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
+COPY frontend/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /app/frontend/dist /usr/share/nginx/html
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]

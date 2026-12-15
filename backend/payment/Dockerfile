@@ -4,14 +4,14 @@ WORKDIR /app
 
 COPY package.json ./
 COPY packages/shared/package.json ./packages/shared/
-COPY services/payment/package.json ./services/payment/
+COPY backend/payment/package.json ./backend/payment/
 
 RUN npm install --workspace=@cinema/shared --workspace=@cinema/payment --omit=dev
 
 COPY packages/shared ./packages/shared
-COPY services/payment ./services/payment
+COPY backend/payment ./backend/payment
 
-WORKDIR /app/services/payment
+WORKDIR /app/backend/payment
 EXPOSE 4001
 
 CMD ["sh", "-c", "npm run db:migrate && npm start"]
