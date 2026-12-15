@@ -1,12 +1,14 @@
+import { RouterProvider } from 'react-router';
+import { AuthProvider } from '@/contexts/AuthContext.jsx';
+import { BookingProvider } from '@/contexts/BookingContext.jsx';
+import { router } from '@/router/index.jsx';
+
 export default function App() {
   return (
-    <main className="min-h-screen flex items-center justify-center p-6">
-      <div className="text-center space-y-2">
-        <h1 className="text-3xl font-bold">Cinema Ticket Booking System</h1>
-        <p className="text-neutral-600">
-          Front-end SPA đang sẵn sàng để phát triển.
-        </p>
-      </div>
-    </main>
+    <AuthProvider>
+      <BookingProvider>
+        <RouterProvider router={router} />
+      </BookingProvider>
+    </AuthProvider>
   );
 }

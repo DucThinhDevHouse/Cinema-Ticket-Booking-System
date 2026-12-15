@@ -4,12 +4,39 @@ import cors from 'cors';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import pinoHttp from 'pino-http';
+import swaggerUi from 'swagger-ui-express';
 import { logger } from './config/logger.js';
+import { buildOpenApiDocument } from './config/openapi.js';
+import { createStore } from './repositories/index.js';
+import { genReqId } from './middlewares/request-id.js';
+import { globalLimiter } from './middlewares/rate-limit.js';
+import { errorHandler, notFound } from './middlewares/error-handler.js';
+import { createMoviesRouter } from './modules/movies/movies.routes.js';
+import { createCinemasRouter } from './modules/cinemas/cinemas.routes.js';
+import { createShowtimesRouter } from './modules/showtimes/showtimes.routes.js';
+import { createPricingRouter } from './modules/pricing/pricing.routes.js';
+import { createBookingsRouter } from './modules/bookings/bookings.routes.js';
 
-export function createApp() {
+export function createApp({ store: customStore, useMemory = false } = {}) {
   const app = express();
+  const store = customStore ?? createStore({ useMemory });
+  const openApiDoc = buildOpenApiDocument();
 
-  app.use(helmet());
+  app.set('trust proxy', 1);
+
+  app.use(pinoHttp({ logger, genReqId, quietReqLogger: true }));
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          defaultSrc: ["'self'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          scriptSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:', 'https:'],
+        },
+      },
+    })
+  );
   app.use(
     cors({
       origin: (process.env.CORS_ALLOWED_ORIGINS || 'http://localhost:5173').split(','),
@@ -19,13 +46,35 @@ export function createApp() {
   app.use(compression());
   app.use(cookieParser());
   app.use(express.json({ limit: '100kb' }));
-  app.use(pinoHttp({ logger }));
+  app.use('/api', globalLimiter);
 
   app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'api', timestamp: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      service: 'api',
+      store: store.kind,
+      timestamp: new Date().toISOString(),
+    });
   });
 
-  // TODO: Mount /docs (Swagger UI), /share/* (SSR), and /api/v1/* module routers
+  // OpenAPI 3.1 JSON + Swagger UI
+  app.get('/docs/openapi.json', (_req, res) => {
+    res.json(openApiDoc);
+  });
+  app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiDoc));
 
+  // Core Booking & Catalog API v1
+  const v1 = express.Router();
+  v1.use(createMoviesRouter(store));
+  v1.use(createCinemasRouter(store));
+  v1.use(createShowtimesRouter(store));
+  v1.use(createPricingRouter(store));
+  v1.use(createBookingsRouter(store));
+  app.use('/api/v1', v1);
+
+  app.use(notFound);
+  app.use(errorHandler);
+
+  app.locals.store = store;
   return app;
 }

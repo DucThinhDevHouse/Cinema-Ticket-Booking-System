@@ -2,22 +2,439 @@ openapi: 3.1.0
 info:
   title: Cinema Core API
   version: 1.0.0
-  description: Core API service for Cinema Ticket Booking System.
+  description: Core Cinema Booking API generated automatically from shared Zod 4 schemas.
   license:
     name: MIT
     identifier: MIT
 servers:
-  - url: https://api.cinema.local/v1
+  - url: https://api.cinema.local
     description: Core API server
+tags:
+  - name: System
+    description: Service health check
+  - name: Movies
+    description: Movie catalog, search, and autocomplete
+  - name: Cinemas
+    description: Cinema locations
+  - name: Showtimes
+    description: Showtime filtering, live seat map, and temporary seat holds
+  - name: Pricing
+    description: Ticket and concession price calculation
+  - name: Bookings
+    description: Customer & Guest ticket booking, lookup, and cancellation
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: "JWT Access Token (15m TTL) passed via Authorization: Bearer <token>"
+  schemas:
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+          example: https://api.cinema.local/problems/validation_failed
+        title:
+          type: string
+          example: Unprocessable Entity
+        status:
+          type: integer
+          example: 422
+        detail:
+          type: string
+          example: Dữ liệu đầu vào không hợp lệ
+        instance:
+          type: string
+          example: /api/v1/bookings
+        requestId:
+          type: string
+          example: 550e8400-e29b-41d4-a716-446655440000
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+        - requestId
+    PaginationMeta:
+      type: object
+      properties:
+        page:
+          type: integer
+          example: 1
+        pageSize:
+          type: integer
+          example: 12
+        total:
+          type: integer
+          example: 24
+        totalPages:
+          type: integer
+          example: 2
+      required:
+        - page
+        - pageSize
+        - total
+        - totalPages
+    Genre:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+      required:
+        - id
+        - name
+        - slug
+    Cinema:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        slug:
+          type: string
+        address:
+          type: string
+        city:
+          type: string
+        phone:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - name
+        - slug
+        - address
+    MovieSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        originalTitle:
+          type:
+            - string
+            - "null"
+        slug:
+          type: string
+        synopsis:
+          type: string
+        durationMinutes:
+          type: integer
+        releaseDate:
+          type: string
+        ageRating:
+          type: string
+        director:
+          type:
+            - string
+            - "null"
+        posterUrl:
+          type: string
+        rating:
+          type: number
+        status:
+          type: string
+        formats:
+          type: array
+          items:
+            type: string
+        genres:
+          type: array
+          items:
+            $ref: "#/components/schemas/Genre"
+      required:
+        - id
+        - title
+        - slug
+        - releaseDate
+        - ageRating
+        - posterUrl
+        - status
+        - formats
+    ShowtimeSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+        movieId:
+          type: integer
+        cinemaId:
+          type: integer
+        roomId:
+          type: integer
+        format:
+          type: string
+        language:
+          type: string
+        startTime:
+          type: string
+        endTime:
+          type: string
+        basePrice:
+          type: integer
+        status:
+          type: string
+        totalSeats:
+          type: integer
+        availableSeats:
+          type: integer
+      required:
+        - id
+        - movieId
+        - cinemaId
+        - roomId
+        - format
+        - language
+        - startTime
+        - endTime
+        - basePrice
+        - status
+        - totalSeats
+        - availableSeats
+    SeatItem:
+      type: object
+      properties:
+        id:
+          type: integer
+        rowLabel:
+          type: string
+        colNumber:
+          type: integer
+        seatCode:
+          type: string
+        seatType:
+          type: string
+          enum:
+            - standard
+            - vip
+            - couple
+        status:
+          type: string
+          enum:
+            - available
+            - held
+            - booked
+            - blocked
+        heldByMe:
+          type: boolean
+        holdExpiresAt:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - rowLabel
+        - colNumber
+        - seatCode
+        - seatType
+        - status
+        - heldByMe
+        - holdExpiresAt
+    Concession:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: string
+        price:
+          type: integer
+        imageUrl:
+          type:
+            - string
+            - "null"
+        category:
+          type: string
+      required:
+        - id
+        - name
+        - description
+        - price
+        - category
+    PricingBreakdown:
+      type: object
+      properties:
+        seatItems:
+          type: array
+          items:
+            type: object
+            properties:
+              seatId:
+                type: integer
+              seatCode:
+                type: string
+              seatType:
+                type: string
+              basePrice:
+                type: integer
+              formatSurcharge:
+                type: integer
+              weekendSurcharge:
+                type: integer
+              primeTimeSurcharge:
+                type: integer
+              unitPrice:
+                type: integer
+            required:
+              - seatId
+              - seatCode
+              - seatType
+              - basePrice
+              - formatSurcharge
+              - weekendSurcharge
+              - primeTimeSurcharge
+              - unitPrice
+        concessionItems:
+          type: array
+          items:
+            type: object
+            properties:
+              concessionId:
+                type: integer
+              name:
+                type: string
+              unitPrice:
+                type: integer
+              quantity:
+                type: integer
+              subtotal:
+                type: integer
+            required:
+              - concessionId
+              - name
+              - unitPrice
+              - quantity
+              - subtotal
+        seatsSubtotal:
+          type: integer
+        concessionsSubtotal:
+          type: integer
+        totalAmount:
+          type: integer
+        currency:
+          type: string
+          enum:
+            - VND
+      required:
+        - seatItems
+        - concessionItems
+        - seatsSubtotal
+        - concessionsSubtotal
+        - totalAmount
+        - currency
+    Booking:
+      type: object
+      properties:
+        bookingCode:
+          type: string
+        status:
+          type: string
+        isGuest:
+          type: boolean
+        customerName:
+          type: string
+        customerEmail:
+          type: string
+        customerPhone:
+          type: string
+        seatsSubtotal:
+          type: integer
+        concessionsSubtotal:
+          type: integer
+        totalAmount:
+          type: integer
+        refundAmount:
+          type: integer
+        expiresAt:
+          type:
+            - string
+            - "null"
+        createdAt:
+          type: string
+        seats:
+          type: array
+          items:
+            type: object
+            properties:
+              seatId:
+                type: integer
+              seatCode:
+                type: string
+              seatType:
+                type: string
+              unitPrice:
+                type: integer
+            required:
+              - seatId
+              - seatCode
+              - seatType
+              - unitPrice
+        concessions:
+          type: array
+          items:
+            type: object
+            properties:
+              concessionId:
+                type: integer
+              name:
+                type: string
+              quantity:
+                type: integer
+              unitPrice:
+                type: integer
+              subtotal:
+                type: integer
+            required:
+              - concessionId
+              - name
+              - quantity
+              - unitPrice
+              - subtotal
+      required:
+        - bookingCode
+        - status
+        - isGuest
+        - customerName
+        - customerEmail
+        - customerPhone
+        - seatsSubtotal
+        - concessionsSubtotal
+        - totalAmount
+        - refundAmount
+        - expiresAt
+        - createdAt
+        - seats
+        - concessions
+  parameters: {}
 paths:
   /health:
     get:
       operationId: getApiHealth
+      tags:
+        - System
       summary: Health check
-      description: Returns the health status of the Core API service.
+      description: Returns the operational status of the Core Cinema API service.
       security: []
       responses:
-        '200':
+        "200":
           description: Service is healthy
           content:
             application/json:
@@ -26,8 +443,1110 @@ paths:
                 properties:
                   status:
                     type: string
-                    example: ok
-        '400':
+                  service:
+                    type: string
+                  timestamp:
+                    type: string
+                required:
+                  - status
+                  - service
+                  - timestamp
+        "400":
           description: Bad request
-        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
           description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/movies:
+    get:
+      operationId: listMovies
+      tags:
+        - Movies
+      summary: List movies with filtering and pagination
+      description: Returns a paginated list of movies filterable by search keyword, status, genre, and format.
+      security: []
+      parameters:
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 12
+          required: false
+          name: pageSize
+          in: query
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+          required: false
+          name: q
+          in: query
+        - schema:
+            type: string
+            enum:
+              - now_showing
+              - coming_soon
+              - ended
+          required: false
+          name: status
+          in: query
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 60
+          required: false
+          name: genre
+          in: query
+        - schema:
+            type: string
+            enum:
+              - 2D
+              - 3D
+              - IMAX
+          required: false
+          name: format
+          in: query
+        - schema:
+            type: string
+            enum:
+              - releaseDate
+              - -releaseDate
+              - title
+              - -title
+              - rating
+              - -rating
+              - durationMinutes
+              - -durationMinutes
+            default: -releaseDate
+          required: false
+          name: sort
+          in: query
+      responses:
+        "200":
+          description: Paginated movie list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MovieSummary"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+                required:
+                  - data
+                  - meta
+        "400":
+          description: Invalid query parameters
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/movies/autocomplete:
+    get:
+      operationId: autocompleteMovies
+      tags:
+        - Movies
+      summary: Autocomplete movie search suggestions
+      description: Returns quick matching movie suggestions for the search autocomplete bar.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 100
+          required: true
+          name: q
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 15
+            default: 6
+          required: false
+          name: limit
+          in: query
+      responses:
+        "200":
+          description: Autocomplete suggestions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MovieSummary"
+                required:
+                  - data
+        "400":
+          description: Invalid search query
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/movies/{idOrSlug}:
+    get:
+      operationId: getMovieDetail
+      tags:
+        - Movies
+      summary: Get movie details and upcoming showtimes
+      description: Returns full metadata, genres, and active showtimes for a movie by ID or slug.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            example: hanh-tinh-cat-phan-hai
+          required: true
+          name: idOrSlug
+          in: path
+      responses:
+        "200":
+          description: Movie detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    allOf:
+                      - $ref: "#/components/schemas/MovieSummary"
+                      - type: object
+                        properties:
+                          showtimes:
+                            type: array
+                            items:
+                              $ref: "#/components/schemas/ShowtimeSummary"
+                        required:
+                          - showtimes
+                required:
+                  - data
+        "404":
+          description: Movie not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/genres:
+    get:
+      operationId: listGenres
+      tags:
+        - Movies
+      summary: List movie genres
+      description: Returns all available movie genres for catalog filtering.
+      security: []
+      responses:
+        "200":
+          description: Genres list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Genre"
+                required:
+                  - data
+        "400":
+          description: Bad request
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/cinemas:
+    get:
+      operationId: listCinemas
+      tags:
+        - Cinemas
+      summary: List active cinemas
+      description: Returns all active cinemas for showtime filtering.
+      security: []
+      responses:
+        "200":
+          description: Cinemas list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Cinema"
+                required:
+                  - data
+        "400":
+          description: Bad request
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/showtimes:
+    get:
+      operationId: listShowtimes
+      tags:
+        - Showtimes
+      summary: Filter showtimes by movie, cinema, date, format, and time slot
+      description: Returns paginated showtimes matching the provided filter criteria in Asia/Ho_Chi_Minh timezone.
+      security: []
+      parameters:
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+          required: false
+          name: pageSize
+          in: query
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: false
+          name: movieId
+          in: query
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: false
+          name: cinemaId
+          in: query
+        - schema:
+            type: string
+            pattern: ^\d{4}-\d{2}-\d{2}$
+          required: false
+          name: date
+          in: query
+        - schema:
+            type: string
+            enum:
+              - 2D
+              - 3D
+              - IMAX
+          required: false
+          name: format
+          in: query
+        - schema:
+            type: string
+            enum:
+              - morning
+              - afternoon
+              - evening
+              - late
+          required: false
+          name: timeSlot
+          in: query
+        - schema:
+            type: string
+            enum:
+              - scheduled
+              - on_sale
+              - started
+              - completed
+              - cancelled
+          required: false
+          name: status
+          in: query
+      responses:
+        "200":
+          description: Paginated showtime list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ShowtimeSummary"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+                required:
+                  - data
+                  - meta
+        "400":
+          description: Invalid query parameters
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/showtimes/{id}:
+    get:
+      operationId: getShowtimeDetail
+      tags:
+        - Showtimes
+      summary: Get showtime details
+      description: Returns details of a single showtime including movie, cinema, and room info.
+      security: []
+      parameters:
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: id
+          in: path
+      responses:
+        "200":
+          description: Showtime detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/ShowtimeSummary"
+                required:
+                  - data
+        "400":
+          description: Invalid showtime ID
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Showtime not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/showtimes/{id}/seats:
+    get:
+      operationId: getShowtimeSeats
+      tags:
+        - Showtimes
+      summary: Get synchronized seat availability map for a showtime
+      description: Returns the live room seat map with available, held, and booked statuses.
+      security: []
+      parameters:
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: id
+          in: path
+        - schema:
+            type: string
+          required: false
+          name: X-Hold-Token
+          in: header
+      responses:
+        "200":
+          description: Live seat map
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      showtime:
+                        $ref: "#/components/schemas/ShowtimeSummary"
+                      seats:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/SeatItem"
+                      syncedAt:
+                        type: string
+                    required:
+                      - showtime
+                      - seats
+                      - syncedAt
+                required:
+                  - data
+        "400":
+          description: Invalid showtime ID
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Showtime not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/showtimes/{id}/seat-holds:
+    post:
+      operationId: holdShowtimeSeats
+      tags:
+        - Showtimes
+      summary: Temporarily hold selected seats (anti-ghost-hold & orphan seat validation)
+      description: Places a time-limited hold on selected seats after checking availability and the orphan seat rule.
+      security: []
+      parameters:
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: id
+          in: path
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                seatIds:
+                  type: array
+                  items:
+                    type: integer
+                    exclusiveMinimum: 0
+                  minItems: 1
+                  maxItems: 8
+                holdToken:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+              required:
+                - seatIds
+      responses:
+        "201":
+          description: Seats held successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      showtimeId:
+                        type: integer
+                      holdToken:
+                        type: string
+                      seatIds:
+                        type: array
+                        items:
+                          type: integer
+                      expiresAt:
+                        type: string
+                      ttlSeconds:
+                        type: integer
+                    required:
+                      - showtimeId
+                      - holdToken
+                      - seatIds
+                      - expiresAt
+                      - ttlSeconds
+                required:
+                  - data
+        "404":
+          description: Showtime not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: One or more seats already held or booked
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Validation failed or orphan seat rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+    delete:
+      operationId: releaseShowtimeSeats
+      tags:
+        - Showtimes
+      summary: Release currently held seats for a hold token
+      description: Releases temporary seat holds belonging to the specified hold token.
+      security: []
+      parameters:
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: id
+          in: path
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                holdToken:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+              required:
+                - holdToken
+      responses:
+        "200":
+          description: Seats released
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      releasedCount:
+                        type: integer
+                    required:
+                      - releasedCount
+                required:
+                  - data
+        "422":
+          description: Invalid hold token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/concessions:
+    get:
+      operationId: listConcessions
+      tags:
+        - Pricing
+      summary: List active popcorn and drink combos
+      description: Returns available concession combos and snacks with VND pricing.
+      security: []
+      responses:
+        "200":
+          description: Concessions list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Concession"
+                required:
+                  - data
+        "400":
+          description: Bad request
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/pricing/calculate:
+    post:
+      operationId: calculateBookingPrice
+      tags:
+        - Pricing
+      summary: Calculate ticket and concession prices server-side
+      description: Computes itemized seat prices (by seat type, format, weekend/prime-time surcharges) and concession
+        subtotals in VND.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                showtimeId:
+                  type: integer
+                  exclusiveMinimum: 0
+                seatIds:
+                  type: array
+                  items:
+                    type: integer
+                    exclusiveMinimum: 0
+                  minItems: 1
+                  maxItems: 8
+                concessions:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      concessionId:
+                        type: integer
+                        exclusiveMinimum: 0
+                      quantity:
+                        type: integer
+                        minimum: 1
+                        maximum: 20
+                    required:
+                      - concessionId
+                      - quantity
+                  maxItems: 20
+                  default: []
+              required:
+                - showtimeId
+                - seatIds
+      responses:
+        "200":
+          description: Calculated pricing breakdown
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/PricingBreakdown"
+                required:
+                  - data
+        "404":
+          description: Showtime not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Invalid seats or concessions
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/bookings:
+    post:
+      operationId: createBooking
+      tags:
+        - Bookings
+      summary: Create a ticket booking (Customer or Guest)
+      description: Creates a booking in a single transaction, validating orphan seat rules, computing totals server-side, and
+        supporting Idempotency-Key.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            maxLength: 255
+          required: false
+          name: Idempotency-Key
+          in: header
+        - schema:
+            type: string
+          required: false
+          name: X-Hold-Token
+          in: header
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                showtimeId:
+                  type: integer
+                  exclusiveMinimum: 0
+                seatIds:
+                  type: array
+                  items:
+                    type: integer
+                    exclusiveMinimum: 0
+                  minItems: 1
+                  maxItems: 8
+                concessions:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      concessionId:
+                        type: integer
+                        exclusiveMinimum: 0
+                      quantity:
+                        type: integer
+                        minimum: 1
+                        maximum: 20
+                    required:
+                      - concessionId
+                      - quantity
+                  maxItems: 20
+                  default: []
+                holdToken:
+                  type: string
+                  minLength: 8
+                  maxLength: 128
+                customerInfo:
+                  type: object
+                  properties:
+                    fullName:
+                      type: string
+                      minLength: 2
+                      maxLength: 120
+                    email:
+                      type: string
+                      maxLength: 255
+                      format: email
+                    phone:
+                      type: string
+                      pattern: ^(0|\+84)(3|5|7|8|9)[0-9]{8}$
+                  required:
+                    - fullName
+                    - email
+                    - phone
+              required:
+                - showtimeId
+                - seatIds
+                - customerInfo
+      responses:
+        "201":
+          description: Booking created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Booking"
+                required:
+                  - data
+        "404":
+          description: Showtime not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Seats unavailable or conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Validation failed or orphan seat rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/bookings/lookup:
+    get:
+      operationId: lookupBooking
+      tags:
+        - Bookings
+      summary: Look up a booking by booking code and contact info
+      description: Allows Guest or Customer to retrieve booking details with masked personal contact info.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            pattern: ^CNM-[A-Z0-9]{6,10}$
+          required: true
+          name: code
+          in: query
+        - schema:
+            type: string
+            minLength: 3
+            maxLength: 255
+          required: true
+          name: contact
+          in: query
+      responses:
+        "200":
+          description: Masked booking details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Booking"
+                required:
+                  - data
+        "400":
+          description: Invalid lookup parameters
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Booking not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/bookings/my:
+    get:
+      operationId: listMyBookings
+      tags:
+        - Bookings
+      summary: List bookings of the authenticated customer
+      description: Returns paginated booking history for the currently signed-in customer.
+      security:
+        - bearerAuth: []
+      parameters:
+        - schema:
+            type: integer
+            minimum: 1
+            default: 1
+          required: false
+          name: page
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 12
+          required: false
+          name: pageSize
+          in: query
+      responses:
+        "200":
+          description: Customer booking history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Booking"
+                  meta:
+                    $ref: "#/components/schemas/PaginationMeta"
+                required:
+                  - data
+                  - meta
+        "401":
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/bookings/{code}:
+    get:
+      operationId: getBookingDetail
+      tags:
+        - Bookings
+      summary: Get booking detail by code (with ownership check)
+      description: Returns booking detail if owned by the authenticated user or verified with guest contact.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            pattern: ^CNM-[A-Z0-9]{6,10}$
+          required: true
+          name: code
+          in: path
+      responses:
+        "200":
+          description: Booking detail
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Booking"
+                required:
+                  - data
+        "400":
+          description: Invalid booking code
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Booking not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/bookings/{code}/cancel:
+    post:
+      operationId: cancelBooking
+      tags:
+        - Bookings
+      summary: Cancel a booking according to cancellation policy
+      description: Cancels a booking if at least 2 hours before showtime, calculating refund percentage and releasing seats.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            pattern: ^CNM-[A-Z0-9]{6,10}$
+          required: true
+          name: code
+          in: path
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                contact:
+                  type: string
+                  minLength: 3
+                  maxLength: 255
+                reason:
+                  type: string
+                  maxLength: 300
+      responses:
+        "200":
+          description: Booking cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      booking:
+                        $ref: "#/components/schemas/Booking"
+                      cancellation:
+                        type: object
+                        properties:
+                          canCancel:
+                            type: boolean
+                          refundPercent:
+                            type: integer
+                          refundAmount:
+                            type: integer
+                          reason:
+                            type: string
+                        required:
+                          - canCancel
+                          - refundPercent
+                          - refundAmount
+                          - reason
+                    required:
+                      - booking
+                      - cancellation
+                required:
+                  - data
+        "404":
+          description: Booking not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Booking cannot be cancelled under policy
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "422":
+          description: Invalid cancellation payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+webhooks: {}
