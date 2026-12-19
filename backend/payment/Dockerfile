@@ -1,0 +1,17 @@
+FROM node:22-alpine
+
+WORKDIR /app
+
+COPY package.json ./
+COPY packages/shared/package.json ./packages/shared/
+COPY backend/payment/package.json ./backend/payment/
+
+RUN npm install --workspace=@cinema/shared --workspace=@cinema/payment --omit=dev
+
+COPY packages/shared ./packages/shared
+COPY backend/payment ./backend/payment
+
+WORKDIR /app/backend/payment
+EXPOSE 4001
+
+CMD ["sh", "-c", "npm run db:migrate && npm start"]

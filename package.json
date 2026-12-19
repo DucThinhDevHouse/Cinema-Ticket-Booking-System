@@ -5,8 +5,8 @@
   "description": "Cinema Ticket Booking System - SOA monorepo (React 19 SPA + Express 5 services + PostgreSQL 17)",
   "workspaces": [
     "packages/*",
-    "services/*",
-    "apps/*"
+    "backend/*",
+    "frontend"
   ],
   "engines": {
     "node": ">=22.0.0"
