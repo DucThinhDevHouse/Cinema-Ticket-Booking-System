@@ -5,7 +5,7 @@ import { authenticate } from '../../middlewares/auth.js';
 import { verifyOrigin } from '../../middlewares/csrf.js';
 import { cacheControl } from '../../middlewares/cache-control.js';
 import { authLimiter } from '../../middlewares/rate-limit.js';
-import { validate } from '../../middlewares/validate.js';
+import { validateBody } from '../../middlewares/validate.js';
 import {
   BadRequestError,
   ForbiddenError,
@@ -82,7 +82,7 @@ export function createAuthRouter(store) {
     '/auth/register',
     authLimiter,
     cacheControl('no-store'),
-    validate(registerSchema),
+    validateBody(registerSchema),
     async (req, res) => {
       const { email, password, fullName, phone } = req.body;
       const passwordHash = await hashPassword(password);
@@ -124,7 +124,7 @@ export function createAuthRouter(store) {
   router.post(
     '/auth/verify-email',
     cacheControl('no-store'),
-    validate(verifyEmailSchema),
+    validateBody(verifyEmailSchema),
     async (req, res) => {
       const record = await store.consumeEmailVerificationToken(hashOpaqueToken(req.body.token));
       if (!record) {
@@ -145,7 +145,7 @@ export function createAuthRouter(store) {
     '/auth/login',
     authLimiter,
     cacheControl('no-store'),
-    validate(loginSchema),
+    validateBody(loginSchema),
     async (req, res) => {
       const { email, password } = req.body;
       const user = await store.findUserByEmail(email);
@@ -280,7 +280,7 @@ export function createAuthRouter(store) {
     '/auth/forgot-password',
     authLimiter,
     cacheControl('no-store'),
-    validate(forgotPasswordSchema),
+    validateBody(forgotPasswordSchema),
     async (req, res) => {
       const user = await store.findUserByEmail(req.body.email);
       let resetToken = null;
@@ -307,7 +307,7 @@ export function createAuthRouter(store) {
     '/auth/reset-password',
     authLimiter,
     cacheControl('no-store'),
-    validate(resetPasswordSchema),
+    validateBody(resetPasswordSchema),
     async (req, res) => {
       const record = await store.consumePasswordResetToken(hashOpaqueToken(req.body.token));
       if (!record) {
@@ -326,7 +326,7 @@ export function createAuthRouter(store) {
     '/auth/change-password',
     authenticate,
     cacheControl('no-store'),
-    validate(changePasswordSchema),
+    validateBody(changePasswordSchema),
     async (req, res) => {
       const user = await store.findUserById(req.user.id);
       if (!user) throw new UnauthorizedError('Không tìm thấy tài khoản');
@@ -357,7 +357,7 @@ export function createAuthRouter(store) {
     '/auth/me',
     authenticate,
     cacheControl('no-store'),
-    validate(updateProfileSchema),
+    validateBody(updateProfileSchema),
     async (req, res) => {
       const updated = await store.updateUser(req.user.id, {
         fullName: req.body.fullName,

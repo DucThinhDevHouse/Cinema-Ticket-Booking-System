@@ -2,7 +2,7 @@ import express from 'express';
 import { z } from 'zod';
 import { authenticate, authorize, scopeToCinema } from '../../middlewares/auth.js';
 import { cacheControl } from '../../middlewares/cache-control.js';
-import { validate } from '../../middlewares/validate.js';
+import { validateBody } from '../../middlewares/validate.js';
 import { NotFoundError } from '../../errors/app-error.js';
 import { hashPassword, toUserDto } from '../auth/auth.service.js';
 
@@ -127,7 +127,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(cinemaSchema),
+    validateBody(cinemaSchema),
     async (req, res) => {
       const created = await store.createCinema(req.body);
       res.status(201).json({ data: created });
@@ -139,7 +139,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(cinemaSchema.partial()),
+    validateBody(cinemaSchema.partial()),
     async (req, res) => {
       const updated = await store.updateCinema(req.params.id, req.body);
       res.json({ data: updated });
@@ -193,7 +193,7 @@ export function createAdminRouter(store) {
     '/rooms',
     authenticate,
     authorize('admin', 'manager'),
-    validate(roomSchema),
+    validateBody(roomSchema),
     scopeToCinema((req) => req.body.cinemaId),
     cacheControl('no-store'),
     async (req, res) => {
@@ -206,7 +206,7 @@ export function createAdminRouter(store) {
     '/rooms/:id',
     authenticate,
     authorize('admin', 'manager'),
-    validate(roomSchema.partial()),
+    validateBody(roomSchema.partial()),
     scopeToCinema(async (req) => {
       const room = await store.getRoomById(req.params.id);
       if (!room) throw new NotFoundError('Không tìm thấy phòng chiếu');
@@ -234,7 +234,7 @@ export function createAdminRouter(store) {
     '/rooms/:id/seats',
     authenticate,
     authorize('admin', 'manager'),
-    validate(seatsReplaceSchema),
+    validateBody(seatsReplaceSchema),
     scopeToCinema(async (req) => {
       const room = await store.getRoomById(req.params.id);
       if (!room) throw new NotFoundError('Không tìm thấy phòng chiếu');
@@ -253,7 +253,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(genreSchema),
+    validateBody(genreSchema),
     async (req, res) => {
       const created = await store.createGenre(req.body);
       res.status(201).json({ data: created });
@@ -265,7 +265,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(movieSchema),
+    validateBody(movieSchema),
     async (req, res) => {
       const created = await store.createMovie(req.body);
       res.status(201).json({ data: created });
@@ -277,7 +277,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(movieSchema.partial()),
+    validateBody(movieSchema.partial()),
     async (req, res) => {
       const updated = await store.updateMovie(req.params.id, req.body);
       res.json({ data: updated });
@@ -300,7 +300,7 @@ export function createAdminRouter(store) {
     '/showtimes',
     authenticate,
     authorize('admin', 'manager'),
-    validate(showtimeSchema),
+    validateBody(showtimeSchema),
     scopeToCinema(async (req) => {
       const room = await store.getRoomById(req.body.roomId);
       if (!room) throw new NotFoundError('Không tìm thấy phòng chiếu');
@@ -317,7 +317,7 @@ export function createAdminRouter(store) {
     '/showtimes/:id',
     authenticate,
     authorize('admin', 'manager'),
-    validate(showtimeUpdateSchema),
+    validateBody(showtimeUpdateSchema),
     scopeToCinema(async (req) => {
       const st = await store.getShowtimeById(req.params.id);
       if (!st) throw new NotFoundError('Không tìm thấy suất chiếu');
@@ -352,7 +352,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(priceRuleSchema),
+    validateBody(priceRuleSchema),
     async (req, res) => {
       const created = await store.createPriceRule(req.body);
       res.status(201).json({ data: created });
@@ -364,7 +364,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(priceRuleSchema.partial()),
+    validateBody(priceRuleSchema.partial()),
     async (req, res) => {
       const updated = await store.updatePriceRule(req.params.id, req.body);
       res.json({ data: updated });
@@ -387,7 +387,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(concessionSchema),
+    validateBody(concessionSchema),
     async (req, res) => {
       const created = await store.createConcession(req.body);
       res.status(201).json({ data: created });
@@ -399,7 +399,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(concessionSchema.partial()),
+    validateBody(concessionSchema.partial()),
     async (req, res) => {
       const updated = await store.updateConcession(req.params.id, req.body);
       res.json({ data: updated });
@@ -445,7 +445,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(createUserAdminSchema),
+    validateBody(createUserAdminSchema),
     async (req, res) => {
       const passwordHash = await hashPassword(req.body.password);
       const user = await store.createUser({
@@ -466,7 +466,7 @@ export function createAdminRouter(store) {
     authenticate,
     authorize('admin'),
     cacheControl('no-store'),
-    validate(updateUserAdminSchema),
+    validateBody(updateUserAdminSchema),
     async (req, res) => {
       const updated = await store.updateUser(req.params.id, req.body);
       if (req.body.isLocked === true) {
