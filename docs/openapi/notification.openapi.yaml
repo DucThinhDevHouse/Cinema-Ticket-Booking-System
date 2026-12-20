@@ -2,32 +2,384 @@ openapi: 3.1.0
 info:
   title: Cinema Notification Service API
   version: 1.0.0
-  description: Notification service for Cinema Ticket Booking System.
+  description: Internal email notification service protected by Ed25519 service tokens.
   license:
     name: MIT
     identifier: MIT
 servers:
-  - url: https://notification.cinema.local/v1
-    description: Notification service server
+  - url: https://notification.cinema.local
+components:
+  securitySchemes:
+    serviceTokenAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        service:
+          type: string
+        timestamp:
+          type: string
+      required:
+        - status
+        - service
+        - timestamp
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        requestId:
+          type: string
+        errors: {}
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+    NotificationAccepted:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            accepted:
+              type: boolean
+            messageId:
+              type:
+                - string
+                - "null"
+          required:
+            - accepted
+            - messageId
+      required:
+        - data
+    SendVerificationEmailInput:
+      type: object
+      properties:
+        to:
+          type: string
+          format: email
+        fullName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        verifyUrl:
+          type: string
+          format: uri
+      required:
+        - to
+        - fullName
+        - verifyUrl
+    SendTicketEmailInput:
+      type: object
+      properties:
+        to:
+          type: string
+          format: email
+        customerName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        bookingCode:
+          type: string
+          minLength: 4
+          maxLength: 32
+        movieTitle:
+          type: string
+          minLength: 1
+          maxLength: 200
+        cinemaName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        roomName:
+          type: string
+          minLength: 1
+          maxLength: 60
+        showtimeStart:
+          type: string
+          format: date-time
+        seats:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 10
+          minItems: 1
+        totalAmount:
+          type: integer
+          minimum: 0
+        qrPayload:
+          type: string
+          minLength: 4
+          maxLength: 256
+      required:
+        - to
+        - customerName
+        - bookingCode
+        - movieTitle
+        - cinemaName
+        - roomName
+        - showtimeStart
+        - seats
+        - totalAmount
+        - qrPayload
+    SendBookingCancelledEmailInput:
+      type: object
+      properties:
+        to:
+          type: string
+          format: email
+        customerName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        bookingCode:
+          type: string
+          minLength: 4
+          maxLength: 32
+        movieTitle:
+          type: string
+          minLength: 1
+          maxLength: 200
+        cinemaName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        showtimeStart:
+          type: string
+          format: date-time
+        refundAmount:
+          type: integer
+          minimum: 0
+          default: 0
+        reason:
+          type: string
+          maxLength: 300
+      required:
+        - to
+        - customerName
+        - bookingCode
+        - movieTitle
+        - cinemaName
+        - showtimeStart
+  parameters: {}
 paths:
   /health:
     get:
       operationId: getNotificationHealth
-      summary: Health check
+      summary: Notification service health check
       description: Returns the health status of the Notification service.
       security: []
       responses:
-        '200':
-          description: Service is healthy
+        "200":
+          description: Healthy
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  status:
-                    type: string
-                    example: ok
-        '400':
+                $ref: "#/components/schemas/HealthResponse"
+        "400":
           description: Bad request
-        '500':
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
           description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/notifications/verify-email:
+    post:
+      operationId: sendVerificationEmail
+      summary: Send account verification email
+      description: Sends an HTML-escaped verification email protected by an Ed25519 service token.
+      security:
+        - serviceTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendVerificationEmailInput"
+      responses:
+        "202":
+          description: Email accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationAccepted"
+        "400":
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Invalid or wrong audience token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/notifications/e-ticket:
+    post:
+      operationId: sendETicketEmail
+      summary: Send e-ticket email with embedded QR code
+      description: Generates a QR code PNG and sends an HTML-escaped e-ticket email.
+      security:
+        - serviceTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendTicketEmailInput"
+      responses:
+        "202":
+          description: Ticket email accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationAccepted"
+        "400":
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Invalid service token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/notifications/ticket-email:
+    post:
+      operationId: sendTicketEmail
+      summary: Send e-ticket email with embedded QR code
+      description: Generates a QR code PNG and sends an HTML-escaped e-ticket email.
+      security:
+        - serviceTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendTicketEmailInput"
+      responses:
+        "202":
+          description: Ticket email accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationAccepted"
+        "400":
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Invalid service token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/notifications/booking-cancelled:
+    post:
+      operationId: sendBookingCancelledEmail
+      summary: Send booking cancellation confirmation email
+      description: Sends an HTML-escaped cancellation and refund confirmation email.
+      security:
+        - serviceTokenAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendBookingCancelledEmailInput"
+      responses:
+        "202":
+          description: Cancellation email accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationAccepted"
+        "400":
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Invalid service token
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "403":
+          description: Insufficient scope
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+webhooks: {}

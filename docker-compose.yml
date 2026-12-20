@@ -37,6 +37,9 @@ services:
     environment:
       PORT: ${PAYMENT_PORT:-4001}
       DATABASE_URL: ${PAYMENT_DATABASE_URL}
+      API_BASE_URL: ${API_BASE_URL:-http://api:4000}
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-5000}
+      S2S_HTTP_TIMEOUT_MS: ${S2S_HTTP_TIMEOUT_MS:-5000}
     ports:
       - "${PAYMENT_PORT:-4001}:4001"
     depends_on:
@@ -104,6 +107,7 @@ services:
       dockerfile: frontend/Dockerfile
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:4000/api/v1}
+        VITE_PAYMENT_API_URL: ${VITE_PAYMENT_API_URL:-http://localhost:4001}
     container_name: cinema-web
     restart: unless-stopped
     ports:

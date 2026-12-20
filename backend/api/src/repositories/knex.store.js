@@ -800,5 +800,254 @@ export function createKnexStore(db) {
     },
 
     ...createKnexAuthAdminMethods(db),
+
+    async isWebhookEventProcessed(eventId) {
+      const row = await db('webhook_events').where({ event_id: String(eventId) }).first();
+      return Boolean(row);
+    },
+
+    async markWebhookEventProcessed(eventId) {
+      await db('webhook_events').insert({ event_id: String(eventId) });
+    },
+
+    async applyPaymentWebhook({ bookingId, bookingCode, status }) {
+      return db.transaction(async (trx) => {
+        let query = trx('bookings');
+        if (bookingId !== undefined && bookingId !== null && !Number.isNaN(Number(bookingId))) {
+          query = query.where({ id: Number(bookingId) });
+        } else if (bookingCode) {
+          query = query.where({ booking_code: String(bookingCode).trim().toUpperCase() });
+        } else {
+          return null;
+        }
+        const row = await query.first();
+        if (!row) return null;
+
+        const nextStatus =
+          status === 'SUCCEEDED'
+            ? BOOKING_STATUSES.PAID
+            : status === 'REFUNDED'
+              ? BOOKING_STATUSES.CANCELLED
+              : BOOKING_STATUSES.EXPIRED;
+
+        const [updated] = await trx('bookings')
+          .where({ id: row.id })
+          .update({ status: nextStatus })
+          .returning('*');
+
+        if (nextStatus === BOOKING_STATUSES.PAID) {
+          const existingTickets = await trx('tickets').where({ booking_id: row.id });
+          if (existingTickets.length === 0) {
+            const seats = await trx('booking_seats').where({ booking_id: row.id }).select('seat_code');
+            if (seats.length > 0) {
+              await trx('tickets').insert(
+                seats.map((s) => ({
+                  booking_id: row.id,
+                  qr_code: `QR-${row.booking_code}-${s.seat_code}`,
+                  seat_code: s.seat_code,
+                }))
+              );
+            }
+          }
+        }
+
+        const ticketRows = await trx('tickets').where({ booking_id: row.id }).orderBy('seat_code', 'asc');
+        const [hydrated] = await hydrateBookings([updated], trx);
+        return {
+          booking: hydrated,
+          tickets: ticketRows.map((t) => ({
+            id: t.id,
+            bookingId: t.booking_id,
+            qrCode: t.qr_code,
+            seatCode: t.seat_code,
+            checkedInAt: t.checked_in_at ? new Date(t.checked_in_at).toISOString() : null,
+          })),
+        };
+      });
+    },
+
+    async getBookingTicketsByCode(code) {
+      const normalized = String(code ?? '').trim().toUpperCase();
+      const row = await db('bookings').where({ booking_code: normalized }).first();
+      if (!row) return null;
+      const [hydrated] = await hydrateBookings([row]);
+      const ticketRows = await db('tickets').where({ booking_id: row.id }).orderBy('seat_code', 'asc');
+      return {
+        booking: hydrated,
+        tickets: ticketRows.map((t) => ({
+          id: t.id,
+          bookingId: t.booking_id,
+          qrCode: t.qr_code,
+          seatCode: t.seat_code,
+          checkedInAt: t.checked_in_at ? new Date(t.checked_in_at).toISOString() : null,
+        })),
+      };
+    },
+
+    async findTicketByCode(code) {
+      const normalized = String(code ?? '').trim();
+      const row = await db('tickets as t')
+        .join('bookings as b', 'b.id', 't.booking_id')
+        .join('showtimes as s', 's.id', 'b.showtime_id')
+        .join('rooms as r', 'r.id', 's.room_id')
+        .join('movies as m', 'm.id', 's.movie_id')
+        .join('cinemas as c', 'c.id', 's.cinema_id')
+        .where('t.qr_code', normalized)
+        .orWhere('b.booking_code', normalized.toUpperCase())
+        .select(
+          't.id as ticket_id',
+          't.booking_id',
+          't.qr_code',
+          't.seat_code',
+          't.checked_in_at',
+          'b.booking_code',
+          'b.status as booking_status',
+          'b.customer_name',
+          's.id as showtime_id',
+          'r.name as room_name',
+          's.start_time as showtime_start',
+          's.cinema_id',
+          'c.name as cinema_name',
+          'm.title as movie_title'
+        )
+        .first();
+      if (!row) return null;
+      return {
+        ticketId: row.ticket_id,
+        bookingId: row.booking_id,
+        qrCode: row.qr_code,
+        seatCode: row.seat_code,
+        checkedInAt: row.checked_in_at ? new Date(row.checked_in_at).toISOString() : null,
+        bookingCode: row.booking_code,
+        bookingStatus: row.booking_status,
+        customerName: row.customer_name,
+        showtimeId: row.showtime_id,
+        roomName: row.room_name,
+        showtimeStart: new Date(row.showtime_start).toISOString(),
+        cinemaId: row.cinema_id,
+        cinemaName: row.cinema_name,
+        movieTitle: row.movie_title,
+      };
+    },
+
+    async resolveShowtimeCinemaId(showtimeId) {
+      const row = await db('showtimes').where({ id: Number(showtimeId) }).select('cinema_id').first();
+      return row ? row.cinema_id : null;
+    },
+
+    async markTicketCheckedIn({ ticketId, bookingId, staffUserId }) {
+      const now = new Date().toISOString();
+      await db.transaction(async (trx) => {
+        await trx('tickets')
+          .where({ id: Number(ticketId) })
+          .update({ checked_in_at: now, checked_in_by: staffUserId });
+        await trx('bookings')
+          .where({ id: Number(bookingId) })
+          .update({ is_checked_in: true });
+      });
+      return now;
+    },
+
+    async listCinemaShowtimesForCheckin({ cinemaId = null, page = 1, pageSize = 20 }) {
+      const base = db('showtimes as s')
+        .join('rooms as r', 'r.id', 's.room_id')
+        .join('movies as m', 'm.id', 's.movie_id')
+        .join('cinemas as c', 'c.id', 's.cinema_id');
+      if (cinemaId !== null) {
+        base.where('s.cinema_id', Number(cinemaId));
+      }
+      const [{ total }] = await base.clone().count({ total: '*' });
+      const rows = await base
+        .clone()
+        .select(
+          's.id as showtime_id',
+          's.cinema_id',
+          'r.name as room_name',
+          's.start_time as showtime_start',
+          'c.name as cinema_name',
+          'm.title as movie_title'
+        )
+        .orderBy('s.start_time', 'asc')
+        .limit(pageSize)
+        .offset((page - 1) * pageSize);
+
+      const items = [];
+      for (const st of rows) {
+        const tRows = await db('tickets as t')
+          .join('bookings as b', 'b.id', 't.booking_id')
+          .where('b.showtime_id', st.showtime_id)
+          .andWhere('b.status', BOOKING_STATUSES.PAID)
+          .select('t.checked_in_at');
+        items.push({
+          showtimeId: st.showtime_id,
+          cinemaId: st.cinema_id,
+          cinemaName: st.cinema_name,
+          roomName: st.room_name,
+          movieTitle: st.movie_title,
+          showtimeStart: new Date(st.showtime_start).toISOString(),
+          totalTickets: tRows.length,
+          checkedInCount: tRows.filter((t) => Boolean(t.checked_in_at)).length,
+        });
+      }
+      return { items, total: Number(total) };
+    },
+
+    async listShowtimeAttendees({ showtimeId, page = 1, pageSize = 20 }) {
+      const st = await db('showtimes as s')
+        .join('rooms as r', 'r.id', 's.room_id')
+        .join('movies as m', 'm.id', 's.movie_id')
+        .join('cinemas as c', 'c.id', 's.cinema_id')
+        .where('s.id', Number(showtimeId))
+        .select(
+          's.id as showtime_id',
+          's.cinema_id',
+          'r.name as room_name',
+          's.start_time as showtime_start',
+          'c.name as cinema_name',
+          'm.title as movie_title'
+        )
+        .first();
+      if (!st) return null;
+
+      const all = await db('tickets as t')
+        .join('bookings as b', 'b.id', 't.booking_id')
+        .where('b.showtime_id', Number(showtimeId))
+        .andWhere('b.status', BOOKING_STATUSES.PAID)
+        .select(
+          't.id as ticket_id',
+          't.seat_code',
+          't.checked_in_at',
+          'b.booking_code',
+          'b.status as booking_status',
+          'b.customer_name',
+          'b.customer_email'
+        )
+        .orderBy('t.seat_code', 'asc');
+
+      const total = all.length;
+      const offset = (page - 1) * pageSize;
+      return {
+        showtime: {
+          showtimeId: st.showtime_id,
+          cinemaId: st.cinema_id,
+          cinemaName: st.cinema_name,
+          roomName: st.room_name,
+          movieTitle: st.movie_title,
+          showtimeStart: new Date(st.showtime_start).toISOString(),
+          totalTickets: total,
+          checkedInCount: all.filter((item) => Boolean(item.checked_in_at)).length,
+        },
+        attendees: all.slice(offset, offset + pageSize).map((r) => ({
+          ticketId: r.ticket_id,
+          bookingCode: r.booking_code,
+          seatCode: r.seat_code,
+          customerName: r.customer_name,
+          customerEmail: r.customer_email,
+          bookingStatus: r.booking_status,
+          checkedInAt: r.checked_in_at ? new Date(r.checked_in_at).toISOString() : null,
+        })),
+        total,
+      };
+    },
   };
 }

@@ -2,32 +2,386 @@ openapi: 3.1.0
 info:
   title: Cinema Payment Service API
   version: 1.0.0
-  description: Payment service for Cinema Ticket Booking System.
+  description: Mock payment session management, refunds, and HMAC signed webhook dispatch.
   license:
     name: MIT
     identifier: MIT
 servers:
-  - url: https://payment.cinema.local/v1
-    description: Payment service server
+  - url: https://payment.cinema.local
+components:
+  securitySchemes:
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-Api-Key
+  schemas:
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        service:
+          type: string
+        timestamp:
+          type: string
+      required:
+        - status
+        - service
+        - timestamp
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        requestId:
+          type: string
+        errors: {}
+      required:
+        - type
+        - title
+        - status
+        - detail
+        - instance
+    PaymentSession:
+      type: object
+      properties:
+        id:
+          type: string
+        bookingId:
+          type: string
+        bookingCode:
+          type: string
+        amount:
+          type: integer
+        currency:
+          type: string
+        customerEmail:
+          type: string
+        returnUrl:
+          type:
+            - string
+            - "null"
+        status:
+          type: string
+          enum:
+            - PENDING
+            - SUCCEEDED
+            - FAILED
+            - REFUNDED
+        failureReason:
+          type:
+            - string
+            - "null"
+        webhookEventId:
+          type:
+            - string
+            - "null"
+        webhookStatus:
+          type: string
+      required:
+        - id
+        - bookingId
+        - bookingCode
+        - amount
+        - currency
+        - customerEmail
+        - returnUrl
+        - status
+        - failureReason
+        - webhookEventId
+        - webhookStatus
+    CreatePaymentSessionInput:
+      type: object
+      properties:
+        bookingId:
+          anyOf:
+            - type: string
+              minLength: 1
+            - type: integer
+              exclusiveMinimum: 0
+        bookingCode:
+          type: string
+          minLength: 4
+          maxLength: 32
+        amount:
+          type: integer
+          exclusiveMinimum: 0
+        currency:
+          type: string
+          enum:
+            - VND
+          default: VND
+        customerEmail:
+          type: string
+          format: email
+        returnUrl:
+          type: string
+          format: uri
+      required:
+        - bookingId
+        - bookingCode
+        - amount
+        - customerEmail
+    ConfirmPaymentInput:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum:
+            - SUCCESS
+            - FAILED
+        failureReason:
+          type: string
+          maxLength: 200
+      required:
+        - outcome
+    RefundPaymentInput:
+      type: object
+      properties:
+        amount:
+          type: integer
+          exclusiveMinimum: 0
+        reason:
+          type: string
+          maxLength: 300
+  parameters: {}
 paths:
   /health:
     get:
       operationId: getPaymentHealth
-      summary: Health check
+      summary: Payment service health check
       description: Returns the health status of the Payment service.
       security: []
       responses:
-        '200':
-          description: Service is healthy
+        "200":
+          description: Healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "400":
+          description: Bad request
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/payments/intents:
+    post:
+      operationId: createPaymentIntent
+      summary: Create a mock payment session
+      description: Creates a payment intent or session for a booking using timing-safe API key authentication.
+      security:
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePaymentSessionInput"
+      responses:
+        "201":
+          description: Payment session created
           content:
             application/json:
               schema:
                 type: object
                 properties:
-                  status:
-                    type: string
-                    example: ok
-        '400':
-          description: Bad request
-        '500':
+                  data:
+                    $ref: "#/components/schemas/PaymentSession"
+                required:
+                  - data
+        "400":
+          description: Invalid request payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Invalid API key
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "413":
+          description: Payload too large
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
           description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/payments/{sessionId}:
+    get:
+      operationId: getPaymentById
+      summary: Retrieve payment session details
+      description: Returns details of a payment session by its ID.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+          required: true
+          name: sessionId
+          in: path
+      responses:
+        "200":
+          description: Payment session found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/PaymentSession"
+                required:
+                  - data
+        "404":
+          description: Payment session not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/payments/{sessionId}/confirm:
+    post:
+      operationId: confirmPaymentById
+      summary: Confirm payment outcome and dispatch HMAC webhook to Core API
+      description: Finalizes a pending payment session and dispatches an HMAC-SHA256 signed webhook.
+      security: []
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+          required: true
+          name: sessionId
+          in: path
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConfirmPaymentInput"
+      responses:
+        "200":
+          description: Payment confirmed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/PaymentSession"
+                required:
+                  - data
+        "400":
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Payment session not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Payment session already finalized
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/payments/{sessionId}/refund:
+    post:
+      operationId: refundPaymentById
+      summary: Refund a succeeded payment session
+      description: Marks a succeeded payment as refunded and notifies Core API via signed webhook.
+      security:
+        - apiKeyAuth: []
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+          required: true
+          name: sessionId
+          in: path
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefundPaymentInput"
+      responses:
+        "200":
+          description: Payment refunded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/PaymentSession"
+                required:
+                  - data
+        "400":
+          description: Invalid payload
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "401":
+          description: Invalid API key
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "404":
+          description: Payment session not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "409":
+          description: Payment cannot be refunded
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        "500":
+          description: Internal server error
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+webhooks: {}

@@ -57,3 +57,9 @@ jobs:
 
       - name: Lint OpenAPI specs
         run: npm run openapi:lint
+
+      - name: Build workspaces
+        run: npm run build
+
+      - name: Check security leaks in web bundle
+        run: node scripts/check-security-leaks.mjs
