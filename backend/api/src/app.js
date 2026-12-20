@@ -1,3 +1,4 @@
+import path from 'node:path';
 import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
@@ -16,6 +17,7 @@ import { createCinemasRouter } from './modules/cinemas/cinemas.routes.js';
 import { createShowtimesRouter } from './modules/showtimes/showtimes.routes.js';
 import { createPricingRouter } from './modules/pricing/pricing.routes.js';
 import { createBookingsRouter } from './modules/bookings/bookings.routes.js';
+import { createPaymentQrRouter } from './modules/bookings/payment-qr.routes.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createAdminRouter } from './modules/admin/admin.routes.js';
 import { createTicketsRouter } from './modules/tickets/tickets.routes.js';
@@ -38,6 +40,7 @@ export function createApp({ store: customStore, useMemory = false, webhookSecret
           styleSrc: ["'self'", "'unsafe-inline'"],
           scriptSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:', 'https:'],
+          ...(process.env.NODE_ENV === 'production' ? {} : { upgradeInsecureRequests: null }),
         },
       },
     })
@@ -88,7 +91,9 @@ export function createApp({ store: customStore, useMemory = false, webhookSecret
   v1.use(createPaymentWebhookRouter(store, { webhookSecret, fetchImpl }));
   app.use('/api/v1', v1);
 
+  app.use('/posters', express.static(path.resolve(import.meta.dirname, '../../../frontend/public/posters')));
   app.use('/share', createSsrRouter(store));
+  app.use(createPaymentQrRouter(store));
 
   app.use(notFound);
   app.use(errorHandler);

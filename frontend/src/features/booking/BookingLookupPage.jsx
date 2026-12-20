@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import { CreditCard } from 'lucide-react';
 import {
   BOOKING_STATUSES,
   bookingLookupQuerySchema,
@@ -10,6 +11,7 @@ import {
   formatVnd,
 } from '@cinema/shared';
 import { apiRequest, toQueryString } from '@/lib/apiClient.js';
+import { createBookingPaymentSession } from '@/lib/paymentApi.js';
 import { useCancelBooking } from '@/hooks/useBookingQueries.js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card.jsx';
 import { Input } from '@/components/ui/Input.jsx';
@@ -24,12 +26,14 @@ const STATUS_BADGE = {
 };
 
 export default function BookingLookupPage() {
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [booking, setBooking] = useState(null);
   const [lastContact, setLastContact] = useState('');
   const [lookupError, setLookupError] = useState(null);
   const [cancelNotice, setCancelNotice] = useState(null);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [startingPayment, setStartingPayment] = useState(false);
 
   const cancelMutation = useCancelBooking();
 
@@ -76,6 +80,22 @@ export default function BookingLookupPage() {
     }
   }
 
+  async function handlePayNow() {
+    if (!booking) return;
+    setLookupError(null);
+    setStartingPayment(true);
+    try {
+      const session = await createBookingPaymentSession(booking.bookingCode, {
+        contact: lastContact,
+      });
+      navigate(`/payment/${encodeURIComponent(session.id)}`);
+    } catch (err) {
+      setLookupError(err.message || 'Không thể khởi tạo phiên thanh toán.');
+    } finally {
+      setStartingPayment(false);
+    }
+  }
+
   const badge = booking
     ? STATUS_BADGE[booking.status] ?? { label: booking.status, variant: 'default' }
     : null;
@@ -83,7 +103,7 @@ export default function BookingLookupPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900">Tra cứu &amp; Hủy vé</h1>
+        <h1 className="text-2xl font-bold text-slate-900">Tra cứu vé</h1>
         <p className="mt-1 text-sm text-slate-600">
           Nhập mã đặt chỗ cùng email hoặc số điện thoại đã dùng khi đặt vé.
         </p>
@@ -174,11 +194,11 @@ export default function BookingLookupPage() {
               <span className="font-semibold text-rose-700">
                 {booking.seats?.length > 0
                   ? booking.seats.map((s) => s.seatCode).join(', ')
-                  : 'Đã giải phóng ghế'}
+                  : 'Đã hủy'}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-500">Người đặt (đã che bảo mật)</span>
+              <span className="text-slate-500">Người đặt</span>
               <span>
                 {booking.customerName} · {booking.customerEmail} · {booking.customerPhone}
               </span>
@@ -196,8 +216,22 @@ export default function BookingLookupPage() {
               </div>
             )}
 
-            {booking.cancellationPolicy?.canCancel && !confirmingCancel && (
-              <div className="pt-2">
+            <div className="flex flex-wrap items-center gap-2 pt-2">
+              {booking.status === BOOKING_STATUSES.PENDING && (
+                <Button size="sm" disabled={startingPayment} onClick={handlePayNow}>
+                  <CreditCard className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                  {startingPayment ? 'Đang chuyển...' : 'Thanh toán ngay'}
+                </Button>
+              )}
+              {booking.status === BOOKING_STATUSES.PAID && (
+                <Link
+                  to={`/tickets/${encodeURIComponent(booking.bookingCode)}?contact=${encodeURIComponent(lastContact)}`}
+                  className="inline-flex h-9 items-center justify-center rounded-lg bg-rose-600 px-3 text-xs font-medium text-white hover:bg-rose-700"
+                >
+                  Xem vé điện tử &amp; QR
+                </Link>
+              )}
+              {booking.cancellationPolicy?.canCancel && !confirmingCancel && (
                 <Button
                   variant="destructive"
                   size="sm"
@@ -205,8 +239,8 @@ export default function BookingLookupPage() {
                 >
                   Yêu cầu hủy vé
                 </Button>
-              </div>
-            )}
+              )}
+            </div>
 
             {confirmingCancel && (
               <Alert variant="warning">

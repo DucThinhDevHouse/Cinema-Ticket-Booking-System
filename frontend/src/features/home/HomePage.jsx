@@ -32,7 +32,7 @@ export default function HomePage() {
           </h1>
           <p className="text-sm text-slate-300 sm:text-base">
             Tìm phim yêu thích, lọc suất chiếu theo rạp, định dạng 2D/3D/IMAX và chọn ghế
-            ngay trên sơ đồ trực quan đồng bộ liên tục.
+            nhanh chóng, chọn ghế trực quan ngay trên sơ đồ rạp.
           </p>
 
           <div className="pt-2">

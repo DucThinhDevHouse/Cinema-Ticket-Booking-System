@@ -1,0 +1,251 @@
+import os from 'node:os';
+import express from 'express';
+import { formatVnd } from '@cinema/shared';
+import { localPaymentSessions } from './bookings.controller.js';
+import { dispatchTicketEmail } from '../webhooks/payment-webhook.routes.js';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getLanIpv4() {
+  const nets = os.networkInterfaces();
+  let fallback = null;
+  for (const [name, addrs] of Object.entries(nets)) {
+    if (!addrs) continue;
+    for (const addr of addrs) {
+      if (addr.family !== 'IPv4' || addr.internal) continue;
+      if (/wi-?fi|wlan|ethernet/i.test(name)) {
+        return addr.address;
+      }
+      if (!fallback) fallback = addr.address;
+    }
+  }
+  return fallback;
+}
+
+export function resolveQrBaseUrl(req) {
+  if (process.env.API_PUBLIC_URL) {
+    return process.env.API_PUBLIC_URL.replace(/\/$/, '');
+  }
+  const host = req.get('host') || `localhost:${process.env.PORT || process.env.API_PORT || 4000}`;
+  const isLocalHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+  if (isLocalHost) {
+    const lanIp = getLanIpv4();
+    if (lanIp) {
+      const port = host.includes(':') ? host.split(':')[1] : process.env.PORT || process.env.API_PORT || '4000';
+      return `http://${lanIp}:${port}`;
+    }
+  }
+  return `${req.protocol}://${host}`;
+}
+
+async function fetchSession(sessionId) {
+  if (String(sessionId).startsWith('local-')) {
+    return localPaymentSessions.get(sessionId) || null;
+  }
+  const paymentBaseUrl = (
+    process.env.PAYMENT_SERVICE_URL || 'http://localhost:4001'
+  ).replace(/\/$/, '');
+  try {
+    const res = await fetch(
+      `${paymentBaseUrl}/api/v1/payments/sessions/${encodeURIComponent(sessionId)}`
+    );
+    if (!res.ok) return null;
+    const body = await res.json().catch(() => null);
+    return body?.data || null;
+  } catch {
+    return null;
+  }
+}
+
+async function confirmSession(store, sessionId, outcome, failureReason) {
+  if (String(sessionId).startsWith('local-')) {
+    const session = localPaymentSessions.get(sessionId);
+    if (!session) return null;
+    if (session.status !== 'PENDING') return session;
+
+    const nextStatus = outcome === 'SUCCESS' ? 'SUCCEEDED' : 'FAILED';
+    session.status = nextStatus;
+    session.failureReason =
+      outcome === 'FAILED' ? failureReason || 'Giao dịch chưa hoàn tất' : null;
+    session.updatedAt = new Date().toISOString();
+
+    const result = await store.applyPaymentWebhook({
+      bookingId: session.bookingId,
+      bookingCode: session.bookingCode,
+      status: nextStatus,
+    });
+    if (result && nextStatus === 'SUCCEEDED') {
+      await dispatchTicketEmail({
+        booking: result.booking,
+        tickets: result.tickets,
+      });
+    }
+    return session;
+  }
+
+  const paymentBaseUrl = (
+    process.env.PAYMENT_SERVICE_URL || 'http://localhost:4001'
+  ).replace(/\/$/, '');
+  const res = await fetch(
+    `${paymentBaseUrl}/api/v1/payments/sessions/${encodeURIComponent(sessionId)}/confirm`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        outcome,
+        ...(outcome === 'FAILED'
+          ? { failureReason: failureReason || 'Giao dịch chưa hoàn tất' }
+          : {}),
+      }),
+    }
+  );
+  const body = await res.json().catch(() => null);
+  return body?.data || null;
+}
+
+function renderMobilePaymentPage({ session, error = null }) {
+  const isPending = session?.status === 'PENDING';
+  const isSuccess = session?.status === 'SUCCEEDED';
+  const isFailed = session?.status === 'FAILED';
+
+  const statusHtml = isSuccess
+    ? `<div class="banner ok"><strong>Thanh toán thành công!</strong><p>Cảm ơn bạn đã đặt vé tại CineViet.</p></div>`
+    : isFailed
+      ? `<div class="banner err"><strong>Thanh toán không thành công</strong><p>Giao dịch đã bị hủy.</p></div>`
+      : '';
+
+  const actionsHtml = isPending
+    ? `
+      <form method="POST" action="/pay-qr/${encodeURIComponent(session.id)}/confirm" class="actions">
+        <button type="submit" name="outcome" value="SUCCESS" class="btn btn-ok">
+          Thanh toán thành công
+        </button>
+        <button type="submit" name="outcome" value="FAILED" class="btn btn-fail">
+          Thanh toán thất bại
+        </button>
+      </form>
+    `
+    : '';
+
+  const content = error || !session
+    ? `<div class="banner err"><strong>Không tìm thấy phiên thanh toán</strong><p>${escapeHtml(error || 'Phiên đã hết hạn hoặc không tồn tại.')}</p></div>`
+    : `
+      <div class="code-box">
+        <span class="label">Mã đơn đặt vé</span>
+        <strong class="code">${escapeHtml(session.bookingCode)}</strong>
+      </div>
+      <div class="details">
+        <div class="row"><span>Số tiền</span><strong class="amount">${escapeHtml(formatVnd(session.amount))}</strong></div>
+        <div class="row"><span>Email nhận vé</span><span>${escapeHtml(session.customerEmail)}</span></div>
+        <div class="row"><span>Trạng thái</span><span class="pill ${escapeHtml(session.status.toLowerCase())}">${escapeHtml(session.status)}</span></div>
+      </div>
+      ${statusHtml}
+      ${actionsHtml}
+    `;
+
+  return `<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>CineViet - Xác nhận thanh toán QR</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f8fafc; color: #0f172a; padding: 20px; }
+    .card { max-width: 420px; margin: 16px auto; background: #fff; border-radius: 16px; padding: 24px; box-shadow: 0 10px 25px rgba(15,23,42,.08); border: 1px solid #e2e8f0; }
+    .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+    .dot { width: 36px; height: 36px; border-radius: 10px; background: #e11d48; color: #fff; display: grid; place-items: center; font-weight: 800; }
+    h1 { font-size: 18px; margin: 0; }
+    .sub { font-size: 12px; color: #64748b; margin: 2px 0 0; }
+    .code-box { background: #0f172a; color: #fff; border-radius: 12px; padding: 14px; text-align: center; margin-bottom: 16px; }
+    .code-box .label { display: block; font-size: 11px; color: #94a3b8; text-transform: uppercase; letter-spacing: .08em; }
+    .code-box .code { font-size: 24px; letter-spacing: .1em; color: #fcd34d; }
+    .details { border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; font-size: 14px; }
+    .row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid #f1f5f9; }
+    .row:last-child { border-bottom: 0; }
+    .amount { color: #e11d48; font-size: 18px; }
+    .pill { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #f1f5f9; }
+    .pill.pending { background: #fef3c7; color: #92400e; }
+    .pill.succeeded { background: #dcfce7; color: #166534; }
+    .pill.failed { background: #fee2e2; color: #991b1b; }
+    .actions { display: flex; flex-direction: column; gap: 10px; }
+    .btn { width: 100%; border: 0; border-radius: 12px; padding: 14px 16px; font-size: 16px; font-weight: 700; cursor: pointer; }
+    .btn-ok { background: #16a34a; color: #fff; }
+    .btn-fail { background: #dc2626; color: #fff; }
+    .banner { border-radius: 12px; padding: 14px; font-size: 14px; margin-bottom: 12px; }
+    .banner p { margin: 6px 0 0; font-size: 13px; }
+    .banner.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .banner.err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="brand">
+      <div class="dot">CV</div>
+      <div>
+        <h1>CineViet Pay</h1>
+        <p class="sub">Xác nhận thanh toán qua mã QR</p>
+      </div>
+    </div>
+    ${content}
+  </div>
+</body>
+</html>`;
+}
+
+export function createPaymentQrRouter(store) {
+  const router = express.Router();
+
+  router.get('/api/v1/payments/qr-url/:sessionId', (req, res) => {
+    const baseUrl = resolveQrBaseUrl(req);
+    const sessionId = String(req.params.sessionId || '');
+    res.json({
+      data: {
+        qrUrl: `${baseUrl}/pay-qr/${encodeURIComponent(sessionId)}`,
+      },
+    });
+  });
+
+  router.get('/pay-qr/:sessionId', async (req, res) => {
+    const session = await fetchSession(req.params.sessionId);
+    res
+      .status(session ? 200 : 404)
+      .setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'"
+      )
+      .type('html')
+      .send(renderMobilePaymentPage({ session }));
+  });
+
+  router.post(
+    '/pay-qr/:sessionId/confirm',
+    express.urlencoded({ extended: false }),
+    async (req, res) => {
+      const outcome = req.body?.outcome === 'FAILED' ? 'FAILED' : 'SUCCESS';
+      const updated = await confirmSession(
+        store,
+        req.params.sessionId,
+        outcome,
+        req.body?.failureReason
+      );
+      res
+        .status(updated ? 200 : 404)
+        .setHeader(
+          'Content-Security-Policy',
+          "default-src 'self'; style-src 'self' 'unsafe-inline'; form-action 'self'"
+        )
+        .type('html')
+        .send(renderMobilePaymentPage({ session: updated }));
+    }
+  );
+
+  return router;
+}

@@ -399,6 +399,19 @@ export function createKnexStore(db) {
       const [showtime] = await hydrateShowtimes(stRows);
 
       const nowIso = new Date(now).toISOString();
+      const overdue = await knexRef('bookings')
+        .where({ status: BOOKING_STATUSES.PENDING })
+        .andWhereNotNull('expires_at')
+        .andWhere('expires_at', '<=', nowIso)
+        .select('id');
+      if (overdue.length > 0) {
+        const overdueIds = overdue.map((r) => r.id);
+        await knexRef('bookings')
+          .whereIn('id', overdueIds)
+          .update({ status: BOOKING_STATUSES.EXPIRED });
+        await knexRef('booking_seats').whereIn('booking_id', overdueIds).del();
+      }
+
       const [roomSeats, bookedRows, holdRows] = await Promise.all([
         knexRef('seats')
           .where({ room_id: showtime.roomId })
@@ -849,6 +862,11 @@ export function createKnexStore(db) {
               );
             }
           }
+        } else if (
+          nextStatus === BOOKING_STATUSES.EXPIRED ||
+          nextStatus === BOOKING_STATUSES.CANCELLED
+        ) {
+          await trx('booking_seats').where({ booking_id: row.id }).del();
         }
 
         const ticketRows = await trx('tickets').where({ booking_id: row.id }).orderBy('seat_code', 'asc');

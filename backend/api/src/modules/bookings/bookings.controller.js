@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import {
+  BOOKING_STATUSES,
   bookingCodeSchema,
   bookingLookupQuerySchema,
   evaluateCancellationPolicy,
@@ -7,10 +9,12 @@ import {
   paginationQuerySchema,
 } from '@cinema/shared';
 import { z } from 'zod';
-import { NotFoundError } from '../../errors/app-error.js';
+import { ConflictError, NotFoundError, ValidationError } from '../../errors/app-error.js';
 import { parseParams, parseQuery } from '../../middlewares/validate.js';
+import { dispatchTicketEmail } from '../webhooks/payment-webhook.routes.js';
 
 const bookingCodeParamsSchema = z.object({ code: bookingCodeSchema });
+export const localPaymentSessions = new Map();
 
 function toMaskedBookingDto(booking) {
   const cancellationPolicy = evaluateCancellationPolicy({
@@ -176,6 +180,145 @@ export function createBookingsController(store) {
           cancellation,
         },
       });
+    },
+
+    async createPaymentSession(req, res) {
+      const { code } = parseParams(bookingCodeParamsSchema, req.params);
+      const booking = await store.findBookingByCode(code);
+      if (!booking) {
+        throw new NotFoundError('Không tìm thấy đơn đặt vé');
+      }
+
+      const isAdmin = req.user?.role === 'admin' || req.user?.role === 'manager';
+      const isOwner =
+        req.user && booking.userId && Number(booking.userId) === Number(req.user.id);
+      const contact = String(req.body?.contact ?? '').trim().toLowerCase();
+      const matchesContact =
+        Boolean(contact) &&
+        (contact === booking.customerEmail.toLowerCase() ||
+          contact === booking.customerPhone.toLowerCase());
+
+      if (!isAdmin && !isOwner && !matchesContact) {
+        throw new NotFoundError('Không tìm thấy đơn đặt vé');
+      }
+
+      if (booking.status === BOOKING_STATUSES.PAID) {
+        throw new ConflictError('Đơn đặt vé này đã được thanh toán');
+      }
+      if (booking.status !== BOOKING_STATUSES.PENDING) {
+        throw new ValidationError('Đơn đặt vé không còn ở trạng thái chờ thanh toán');
+      }
+
+      const webAppUrl = (process.env.WEB_APP_URL || 'http://localhost:5173').replace(/\/$/, '');
+      const paymentBaseUrl = (
+        process.env.PAYMENT_SERVICE_URL || 'http://localhost:4001'
+      ).replace(/\/$/, '');
+      const paymentApiKey = process.env.PAYMENT_API_KEY || '';
+      const payload = {
+        bookingId: String(booking.id),
+        bookingCode: booking.bookingCode,
+        amount: booking.totalAmount,
+        currency: 'VND',
+        customerEmail: booking.customerEmail,
+        returnUrl: `${webAppUrl}/tickets/${encodeURIComponent(booking.bookingCode)}`,
+      };
+
+      if (paymentApiKey) {
+        try {
+          const controller = new AbortController();
+          const timeoutMs = Math.max(1000, Number(process.env.S2S_HTTP_TIMEOUT_MS) || 5000);
+          const timer = setTimeout(() => controller.abort(), timeoutMs);
+          try {
+            const upstream = await fetch(`${paymentBaseUrl}/api/v1/payments/sessions`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-API-Key': paymentApiKey,
+              },
+              body: JSON.stringify(payload),
+              signal: controller.signal,
+            });
+            const body = await upstream.json().catch(() => null);
+            if (upstream.ok && body?.data?.id) {
+              return res.status(201).json({
+                data: {
+                  ...body.data,
+                  provider: 'payment-service',
+                },
+              });
+            }
+          } finally {
+            clearTimeout(timer);
+          }
+        } catch {
+          // Fall back to local simulated session when Payment Service is offline in dev
+        }
+      }
+
+      const sessionId = `local-${crypto.randomUUID()}`;
+      const localSession = {
+        id: sessionId,
+        bookingId: String(booking.id),
+        bookingCode: booking.bookingCode,
+        amount: booking.totalAmount,
+        currency: 'VND',
+        customerEmail: booking.customerEmail,
+        status: 'PENDING',
+        failureReason: null,
+        expiresAt: booking.expiresAt || new Date(Date.now() + 15 * 60_000).toISOString(),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        provider: 'local-fallback',
+      };
+      localPaymentSessions.set(sessionId, localSession);
+      return res.status(201).json({ data: localSession });
+    },
+
+    async getLocalPaymentSession(req, res) {
+      const session = localPaymentSessions.get(String(req.params.sessionId || ''));
+      if (!session) {
+        throw new NotFoundError('Không tìm thấy phiên thanh toán');
+      }
+      return res.json({ data: session });
+    },
+
+    async confirmLocalPaymentSession(req, res) {
+      const sessionId = String(req.params.sessionId || '');
+      const session = localPaymentSessions.get(sessionId);
+      if (!session) {
+        throw new NotFoundError('Không tìm thấy phiên thanh toán');
+      }
+
+      const outcome = req.body?.outcome === 'FAILED' ? 'FAILED' : 'SUCCESS';
+      const failureReason =
+        typeof req.body?.failureReason === 'string' && req.body.failureReason.trim()
+          ? req.body.failureReason.trim().slice(0, 200)
+          : null;
+
+      if (session.status !== 'PENDING') {
+        return res.json({ data: session });
+      }
+
+      const nextStatus = outcome === 'SUCCESS' ? 'SUCCEEDED' : 'FAILED';
+      session.status = nextStatus;
+      session.failureReason = outcome === 'FAILED' ? failureReason || 'Giao dịch bị từ chối' : null;
+      session.updatedAt = new Date().toISOString();
+
+      const result = await store.applyPaymentWebhook({
+        bookingId: session.bookingId,
+        bookingCode: session.bookingCode,
+        status: nextStatus,
+      });
+      if (result && nextStatus === 'SUCCEEDED') {
+        await dispatchTicketEmail({
+          booking: result.booking,
+          tickets: result.tickets,
+          requestId: req.id,
+          log: req.log,
+        });
+      }
+
+      return res.json({ data: session });
     },
   };
 }

@@ -46,6 +46,22 @@ export function createBookingsRouter(store) {
     validateBody(cancelBookingRequestSchema),
     controller.cancel
   );
+  router.post(
+    '/bookings/:code/payment-session',
+    cacheControl('private, no-store'),
+    optionalAuth,
+    controller.createPaymentSession
+  );
+  router.get(
+    '/payments/local/:sessionId',
+    cacheControl('private, no-store'),
+    controller.getLocalPaymentSession
+  );
+  router.post(
+    '/payments/local/:sessionId/confirm',
+    cacheControl('private, no-store'),
+    controller.confirmLocalPaymentSession
+  );
 
   return router;
 }

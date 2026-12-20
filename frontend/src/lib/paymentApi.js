@@ -28,11 +28,38 @@ async function paymentRequest(path, { method = 'GET', body } = {}) {
   return payload?.data;
 }
 
-export function getPaymentSession(sessionId) {
+export async function createBookingPaymentSession(bookingCode, { contact } = {}) {
+  const res = await apiRequest(
+    `/bookings/${encodeURIComponent(bookingCode)}/payment-session`,
+    {
+      method: 'POST',
+      body: contact ? { contact } : {},
+    }
+  );
+  return res.data;
+}
+
+export async function getPaymentQrUrl(sessionId) {
+  const res = await apiRequest(`/payments/qr-url/${encodeURIComponent(sessionId)}`);
+  return res.data?.qrUrl || `${SSR_SHARE_URL}/pay-qr/${encodeURIComponent(sessionId)}`;
+}
+
+export async function getPaymentSession(sessionId) {
+  if (String(sessionId).startsWith('local-')) {
+    const res = await apiRequest(`/payments/local/${encodeURIComponent(sessionId)}`);
+    return res.data;
+  }
   return paymentRequest(`/api/v1/payments/${encodeURIComponent(sessionId)}`);
 }
 
-export function confirmPaymentSession(sessionId, body) {
+export async function confirmPaymentSession(sessionId, body) {
+  if (String(sessionId).startsWith('local-')) {
+    const res = await apiRequest(
+      `/payments/local/${encodeURIComponent(sessionId)}/confirm`,
+      { method: 'POST', body }
+    );
+    return res.data;
+  }
   return paymentRequest(`/api/v1/payments/${encodeURIComponent(sessionId)}/confirm`, {
     method: 'POST',
     body,

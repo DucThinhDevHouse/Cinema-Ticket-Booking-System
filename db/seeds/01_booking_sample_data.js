@@ -1,4 +1,4 @@
-import { buildSampleDataset } from '../../src/repositories/sample-data.js';
+import { buildSampleDataset } from '../../backend/api/src/repositories/sample-data.js';
 
 export async function seed(knex) {
   const data = buildSampleDataset();

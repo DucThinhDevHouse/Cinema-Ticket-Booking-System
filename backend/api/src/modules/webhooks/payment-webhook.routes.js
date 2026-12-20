@@ -6,6 +6,60 @@ import {
 } from '@cinema/shared-s2s';
 import { NotFoundError } from '../../errors/app-error.js';
 
+export async function dispatchTicketEmail({
+  booking,
+  tickets,
+  requestId,
+  log,
+  fetchImpl,
+}) {
+  const privateKey = process.env.SERVICE_JWT_PRIVATE_KEY_BASE64;
+  const notifUrl = process.env.NOTIFICATION_SERVICE_URL;
+  const shouldDispatch =
+    booking?.status === 'paid' &&
+    Array.isArray(tickets) &&
+    tickets.length > 0 &&
+    Boolean(privateKey) &&
+    Boolean(notifUrl) &&
+    (Boolean(fetchImpl) || process.env.NODE_ENV !== 'test');
+
+  if (!shouldDispatch) return;
+
+  try {
+    const token = await signServiceToken({
+      privateKeyPem: privateKey,
+      issuer: 'cinema-api',
+      audience: 'notification-service',
+      scope: 'notifications:send',
+      expiresInSeconds: 60,
+    });
+    await fetchWithTimeout(`${notifUrl.replace(/\/$/, '')}/api/v1/notifications/e-ticket`, {
+      method: 'POST',
+      timeoutMs: Number(process.env.S2S_HTTP_TIMEOUT_MS || 5000),
+      requestId,
+      fetchImpl: fetchImpl || globalThis.fetch,
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        to: booking.customerEmail,
+        customerName: booking.customerName,
+        bookingCode: booking.bookingCode,
+        movieTitle: booking.showtime?.movie?.title || '',
+        cinemaName: booking.showtime?.cinema?.name || '',
+        roomName: booking.showtime?.room?.name || '',
+        showtimeStart: booking.showtime?.startTime || new Date().toISOString(),
+        seats: (booking.seats || []).map((s) => s.seatCode || s),
+        totalAmount: booking.totalAmount,
+        qrPayload: tickets[0].qrCode,
+      }),
+    });
+  } catch (err) {
+    log?.warn({ err: err.message, bookingCode: booking.bookingCode }, 'Notification dispatch failed');
+  }
+}
+
 export function createPaymentWebhookRouter(store, { webhookSecret, fetchImpl } = {}) {
   const router = express.Router();
   const secret =
@@ -27,49 +81,13 @@ export function createPaymentWebhookRouter(store, { webhookSecret, fetchImpl } =
     }
 
     const { booking, tickets } = result;
-    const privateKey = process.env.SERVICE_JWT_PRIVATE_KEY_BASE64;
-    const notifUrl = process.env.NOTIFICATION_SERVICE_URL;
-    const shouldDispatch =
-      booking.status === 'paid' &&
-      Boolean(privateKey) &&
-      Boolean(notifUrl) &&
-      (Boolean(fetchImpl) || process.env.NODE_ENV !== 'test');
-
-    if (shouldDispatch && tickets.length > 0) {
-      try {
-        const token = await signServiceToken({
-          privateKeyPem: privateKey,
-          issuer: 'cinema-api',
-          audience: 'notification-service',
-          scope: 'notifications:send',
-          expiresInSeconds: 60,
-        });
-        await fetchWithTimeout(`${notifUrl.replace(/\/$/, '')}/api/v1/notifications/e-ticket`, {
-          method: 'POST',
-          timeoutMs: Number(process.env.S2S_HTTP_TIMEOUT_MS || 5000),
-          requestId: req.id,
-          fetchImpl: fetchImpl || globalThis.fetch,
-          headers: {
-            'content-type': 'application/json',
-            authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            to: booking.customerEmail,
-            customerName: booking.customerName,
-            bookingCode: booking.bookingCode,
-            movieTitle: booking.showtime?.movie?.title || '',
-            cinemaName: booking.showtime?.cinema?.name || '',
-            roomName: booking.showtime?.room?.name || '',
-            showtimeStart: booking.showtime?.startTime || new Date().toISOString(),
-            seats: (booking.seats || []).map((s) => s.seatCode || s),
-            totalAmount: booking.totalAmount,
-            qrPayload: tickets[0].qrCode,
-          }),
-        });
-      } catch (err) {
-        req.log?.warn({ err: err.message, bookingCode: booking.bookingCode }, 'Notification dispatch failed');
-      }
-    }
+    await dispatchTicketEmail({
+      booking,
+      tickets,
+      requestId: req.id,
+      log: req.log,
+      fetchImpl,
+    });
 
     res.json({
       data: {

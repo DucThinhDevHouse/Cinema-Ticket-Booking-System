@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { CheckCircle2, RefreshCw } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { CheckCircle2, CreditCard, RefreshCw } from 'lucide-react';
 import {
   calculateBookingPrice,
   formatDateVi,
@@ -18,10 +18,12 @@ import {
   useReleaseSeats,
   useSeatSync,
 } from '@/hooks/useBookingQueries.js';
+import { createBookingPaymentSession } from '@/lib/paymentApi.js';
 import { SeatMap } from '@/components/booking/SeatMap.jsx';
 import { ConcessionSelector } from '@/components/booking/ConcessionSelector.jsx';
 import { BookingCustomerForm } from '@/components/booking/BookingCustomerForm.jsx';
 import { BookingSummary } from '@/components/booking/BookingSummary.jsx';
+import { PaymentDeadlineCountdown } from '@/components/booking/PaymentDeadlineCountdown.jsx';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card.jsx';
 import { Button } from '@/components/ui/Button.jsx';
 import { Alert, Badge, Skeleton } from '@/components/ui/Badge.jsx';
@@ -35,11 +37,14 @@ const STEP_LIST = [
 
 export default function BookingPage() {
   const { showtimeId } = useParams();
+  const navigate = useNavigate();
   const { user, isAuthenticated } = useAuth();
   const { state, actions } = useBooking();
 
   const [submitError, setSubmitError] = useState(null);
   const [submitFieldErrors, setSubmitFieldErrors] = useState(null);
+  const [startingPayment, setStartingPayment] = useState(false);
+  const [paymentError, setPaymentError] = useState(null);
   const idempotencyKeyRef = useRef(null);
 
   const isConfirmed = state.step === BOOKING_STEPS.CONFIRMED;
@@ -205,6 +210,21 @@ export default function BookingPage() {
     }
   }
 
+  async function handleStartPayment(bookingData) {
+    setPaymentError(null);
+    setStartingPayment(true);
+    try {
+      const session = await createBookingPaymentSession(bookingData.bookingCode, {
+        contact: bookingData.customerEmail,
+      });
+      navigate(`/payment/${encodeURIComponent(session.id)}`);
+    } catch (err) {
+      setPaymentError(err.message || 'Không thể khởi tạo phiên thanh toán.');
+    } finally {
+      setStartingPayment(false);
+    }
+  }
+
   async function handleReleaseAndReset() {
     if (state.holdToken) {
       try {
@@ -262,6 +282,10 @@ export default function BookingPage() {
               </div>
             </div>
 
+            {b.expiresAt && (
+              <PaymentDeadlineCountdown expiresAt={b.expiresAt} className="text-left" />
+            )}
+
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-left text-sm space-y-2">
               <div className="flex justify-between">
                 <span className="text-slate-500">Phim</span>
@@ -293,12 +317,27 @@ export default function BookingPage() {
               </div>
             </div>
 
+            {paymentError && <Alert variant="error">{paymentError}</Alert>}
+
             <div className="flex flex-col justify-center gap-3 sm:flex-row">
-              <Link
-                to={`/bookings/lookup?code=${encodeURIComponent(b.bookingCode)}`}
-                className="inline-flex h-10 items-center justify-center rounded-lg bg-rose-600 px-5 text-sm font-medium text-white hover:bg-rose-700"
+              <Button
+                type="button"
+                disabled={startingPayment}
+                onClick={() => handleStartPayment(b)}
+                className="h-10 px-5"
               >
-                Tra cứu / Quản lý vé
+                <CreditCard className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                {startingPayment ? 'Đang chuyển trang thanh toán...' : 'Thanh toán ngay'}
+              </Button>
+              <Link
+                to={
+                  isAuthenticated
+                    ? '/my-tickets'
+                    : `/bookings/lookup?code=${encodeURIComponent(b.bookingCode)}`
+                }
+                className="inline-flex h-10 items-center justify-center rounded-lg border border-slate-300 bg-white px-5 text-sm font-medium text-slate-800 hover:bg-slate-50"
+              >
+                {isAuthenticated ? 'Xem vé của tôi' : 'Tra cứu vé'}
               </Link>
               <Link
                 to="/"
@@ -350,7 +389,7 @@ export default function BookingPage() {
                     className={`h-3.5 w-3.5 ${seatsFetching ? 'animate-spin text-rose-600' : ''}`}
                     aria-hidden="true"
                   />
-                  Đồng bộ tự động mỗi 5 giây
+                  Cập nhật sơ đồ
                 </span>
               </CardHeader>
               <CardContent className="space-y-5">

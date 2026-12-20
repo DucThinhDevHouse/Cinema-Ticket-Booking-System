@@ -145,10 +145,28 @@ export function createMemoryStore() {
     };
   }
 
+  function pruneExpiredBookings(nowMs) {
+    const expiredIds = new Set();
+    for (const b of state.bookings) {
+      if (
+        b.status === BOOKING_STATUSES.PENDING &&
+        b.expiresAt &&
+        new Date(b.expiresAt).getTime() <= nowMs
+      ) {
+        b.status = BOOKING_STATUSES.EXPIRED;
+        expiredIds.add(b.id);
+      }
+    }
+    if (expiredIds.size > 0) {
+      state.bookingSeats = state.bookingSeats.filter((bs) => !expiredIds.has(bs.bookingId));
+    }
+  }
+
   function pruneExpiredHolds(nowMs) {
     state.seatHolds = state.seatHolds.filter(
       (h) => new Date(h.expiresAt).getTime() > nowMs
     );
+    pruneExpiredBookings(nowMs);
   }
 
   return {
@@ -686,6 +704,11 @@ export function createMemoryStore() {
             });
           }
         }
+      } else if (
+        nextStatus === BOOKING_STATUSES.EXPIRED ||
+        nextStatus === BOOKING_STATUSES.CANCELLED
+      ) {
+        state.bookingSeats = state.bookingSeats.filter((bs) => bs.bookingId !== booking.id);
       }
 
       const tickets = state.tickets.filter((t) => t.bookingId === booking.id);

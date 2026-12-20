@@ -124,16 +124,29 @@ export function useCreateBooking() {
       qc.invalidateQueries({
         queryKey: ['showtimes', Number(vars.payload.showtimeId), 'seats'],
       });
+      qc.invalidateQueries({ queryKey: ['bookings', 'my'] });
     },
   });
 }
 
+export function useMyBookings({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: ['bookings', 'my'],
+    queryFn: () => apiRequest('/bookings/my?page=1&pageSize=20'),
+    enabled,
+  });
+}
+
 export function useCancelBooking() {
+  const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ code, contact, reason }) =>
       apiRequest(`/bookings/${encodeURIComponent(code)}/cancel`, {
         method: 'POST',
         body: { ...(contact ? { contact } : {}), ...(reason ? { reason } : {}) },
       }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['bookings', 'my'] });
+    },
   });
 }

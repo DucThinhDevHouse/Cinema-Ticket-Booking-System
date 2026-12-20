@@ -103,7 +103,7 @@ export function MainLayout() {
               </>
             )}
             <Link
-              to="/bookings/lookup"
+              to="/my-tickets"
               className="hidden items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 lg:inline-flex"
             >
               <Ticket className="h-4 w-4 text-rose-600" aria-hidden="true" />
@@ -140,6 +140,19 @@ export function MainLayout() {
                   {item.label}
                 </NavLink>
               ))}
+              {isAuthenticated && (
+                <NavLink
+                  to="/my-tickets"
+                  onClick={() => setMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `rounded-lg px-3 py-2.5 text-sm font-medium ${
+                      isActive ? 'bg-rose-50 text-rose-700' : 'text-slate-700 hover:bg-slate-100'
+                    }`
+                  }
+                >
+                  Vé của tôi
+                </NavLink>
+              )}
             </nav>
           </div>
         )}
@@ -152,7 +165,7 @@ export function MainLayout() {
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-6 text-sm text-slate-500 sm:flex-row sm:px-6 lg:px-8">
           <p>&copy; 2026 CineViet — Hệ thống đặt vé xem phim trực tuyến.</p>
-          <p>Múi giờ hiển thị: Asia/Ho_Chi_Minh · Đơn vị tiền tệ: VND</p>
+          <p>Hotline hỗ trợ: 1900 6017 · Mở cửa 08:00 - 23:00 hằng ngày</p>
         </div>
       </footer>
     </div>

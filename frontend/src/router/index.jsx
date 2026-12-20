@@ -10,6 +10,7 @@ const MovieDetailPage = lazy(() => import('@/features/movies/MovieDetailPage.jsx
 const ShowtimesPage = lazy(() => import('@/features/movies/ShowtimesPage.jsx'));
 const BookingPage = lazy(() => import('@/features/booking/BookingPage.jsx'));
 const BookingLookupPage = lazy(() => import('@/features/booking/BookingLookupPage.jsx'));
+const MyTicketsPage = lazy(() => import('@/features/booking/MyTicketsPage.jsx'));
 const PaymentPage = lazy(() => import('@/features/booking/PaymentPage.jsx'));
 const TicketPage = lazy(() => import('@/features/booking/TicketPage.jsx'));
 const StaffCheckinPage = lazy(() => import('@/features/staff/StaffCheckinPage.jsx'));
@@ -55,6 +56,14 @@ export const router = createBrowserRouter([
       { path: 'showtimes', element: withSuspense(ShowtimesPage) },
       { path: 'booking/:showtimeId', element: withSuspense(BookingPage) },
       { path: 'bookings/lookup', element: withSuspense(BookingLookupPage) },
+      {
+        path: 'my-tickets',
+        element: (
+          <ProtectedRoute>
+            {withSuspense(MyTicketsPage)}
+          </ProtectedRoute>
+        ),
+      },
       { path: 'payment/:sessionId', element: withSuspense(PaymentPage) },
       { path: 'tickets/:bookingCode', element: withSuspense(TicketPage) },
       { path: 'staff/checkin', element: withSuspense(StaffCheckinPage) },
