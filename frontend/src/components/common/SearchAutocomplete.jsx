@@ -5,7 +5,11 @@ import { useDebounce } from '@/hooks/useDebounce.js';
 import { useMovieAutocomplete } from '@/hooks/useBookingQueries.js';
 import { Badge } from '@/components/ui/Badge.jsx';
 
-export function SearchAutocomplete({ className = '', placeholder = 'Tìm tên phim, đạo diễn...' }) {
+export function SearchAutocomplete({
+  className = '',
+  placeholder = 'Tìm tên phim, đạo diễn...',
+  onSelect,
+}) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [isOpen, setIsOpen] = useState(false);
@@ -32,6 +36,7 @@ export function SearchAutocomplete({ className = '', placeholder = 'Tìm tên ph
     setIsOpen(false);
     if (activeIndex >= 0 && suggestions[activeIndex]) {
       navigate(`/movies/${suggestions[activeIndex].slug}`);
+      onSelect?.();
       return;
     }
     if (trimmed) {
@@ -39,6 +44,7 @@ export function SearchAutocomplete({ className = '', placeholder = 'Tìm tên ph
     } else {
       navigate('/movies');
     }
+    onSelect?.();
   }
 
   function handleKeyDown(e) {
@@ -60,6 +66,7 @@ export function SearchAutocomplete({ className = '', placeholder = 'Tìm tên ph
     setIsOpen(false);
     setActiveIndex(-1);
     navigate(`/movies/${movie.slug}`);
+    onSelect?.();
   }
 
   return (
@@ -108,7 +115,7 @@ export function SearchAutocomplete({ className = '', placeholder = 'Tìm tên ph
         <ul
           id="movie-autocomplete-list"
           role="listbox"
-          className="absolute z-50 mt-1.5 w-full overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg"
+          className="absolute z-50 mt-1.5 max-h-72 w-full overflow-y-auto overscroll-contain rounded-xl border border-slate-200 bg-white shadow-lg"
         >
           {isFetching ? (
             <li className="px-4 py-3 text-sm text-slate-500">Đang tìm phim...</li>

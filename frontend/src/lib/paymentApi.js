@@ -39,9 +39,26 @@ export async function createBookingPaymentSession(bookingCode, { contact } = {})
   return res.data;
 }
 
-export async function getPaymentQrUrl(sessionId) {
-  const res = await apiRequest(`/payments/qr-url/${encodeURIComponent(sessionId)}`);
-  return res.data?.qrUrl || `${SSR_SHARE_URL}/pay-qr/${encodeURIComponent(sessionId)}`;
+export async function getPaymentQrUrl(sessionId, method = 'qr') {
+  const qs = method === 'ewallet' ? '?method=ewallet' : '?method=qr';
+  const res = await apiRequest(`/payments/qr-url/${encodeURIComponent(sessionId)}${qs}`);
+  return res.data?.qrUrl || `${SSR_SHARE_URL}/pay-qr/${encodeURIComponent(sessionId)}${qs}`;
+}
+
+export async function requestPaymentOtp(sessionId, { cardNumber } = {}) {
+  const res = await apiRequest(`/payments/otp/${encodeURIComponent(sessionId)}/request`, {
+    method: 'POST',
+    body: { cardNumber },
+  });
+  return res.data;
+}
+
+export async function verifyPaymentOtp(sessionId, { otp }) {
+  const res = await apiRequest(`/payments/otp/${encodeURIComponent(sessionId)}/verify`, {
+    method: 'POST',
+    body: { otp },
+  });
+  return res.data;
 }
 
 export async function getPaymentSession(sessionId) {

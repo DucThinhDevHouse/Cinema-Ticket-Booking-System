@@ -123,7 +123,7 @@ export function MainLayout() {
 
         {menuOpen && (
           <div className="border-t border-slate-200 bg-white px-4 pb-4 pt-3 md:hidden">
-            <SearchAutocomplete className="mb-3" />
+            <SearchAutocomplete className="mb-3" onSelect={() => setMenuOpen(false)} />
             <nav aria-label="Điều hướng di động" className="flex flex-col gap-1">
               {NAV_ITEMS.map((item) => (
                 <NavLink

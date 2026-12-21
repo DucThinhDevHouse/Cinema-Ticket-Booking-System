@@ -5,6 +5,7 @@ import QRCode from 'qrcode';
 import {
   CreditCard,
   Loader2,
+  Mail,
   QrCode,
   RefreshCw,
   ShieldCheck,
@@ -15,6 +16,8 @@ import {
   confirmPaymentSession,
   getPaymentQrUrl,
   getPaymentSession,
+  requestPaymentOtp,
+  verifyPaymentOtp,
 } from '@/lib/paymentApi.js';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/Card.jsx';
 import { Button } from '@/components/ui/Button.jsx';
@@ -43,8 +46,10 @@ export default function PaymentPage() {
 
   const [method, setMethod] = useState('qr');
   const [qrDataUrl, setQrDataUrl] = useState('');
-  const [accountNumber, setAccountNumber] = useState('');
+  const [cardNumber, setCardNumber] = useState('');
   const [otpCode, setOtpCode] = useState('');
+  const [otpSentTo, setOtpSentTo] = useState('');
+  const [otpCooldown, setOtpCooldown] = useState(0);
   const [errorMessage, setErrorMessage] = useState('');
   const [checkingStatus, setCheckingStatus] = useState(false);
 
@@ -63,9 +68,9 @@ export default function PaymentPage() {
   });
 
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || method === 'card') return;
     let active = true;
-    getPaymentQrUrl(sessionId)
+    getPaymentQrUrl(sessionId, method)
       .then((url) => QRCode.toDataURL(url, { width: 240, margin: 1 }))
       .then((dataUrl) => {
         if (active && dataUrl) setQrDataUrl(dataUrl);
@@ -76,7 +81,15 @@ export default function PaymentPage() {
     return () => {
       active = false;
     };
-  }, [sessionId]);
+  }, [sessionId, method]);
+
+  useEffect(() => {
+    if (otpCooldown <= 0) return undefined;
+    const id = setInterval(() => {
+      setOtpCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => clearInterval(id);
+  }, [otpCooldown]);
 
   useEffect(() => {
     if (session?.status === 'SUCCEEDED' && !redirectedRef.current) {
@@ -88,6 +101,34 @@ export default function PaymentPage() {
 
   const confirmMutation = useMutation({
     mutationFn: (payload) => confirmPaymentSession(sessionId, payload),
+    onSuccess(updated) {
+      setErrorMessage('');
+      queryClient.setQueryData(['payment-session', sessionId], updated);
+      queryClient.invalidateQueries({ queryKey: ['bookings', 'my'] });
+      if (updated.status === 'SUCCEEDED' && !redirectedRef.current) {
+        redirectedRef.current = true;
+        navigate(`/tickets/${updated.bookingCode}`);
+      }
+    },
+    onError(err) {
+      setErrorMessage(err.message);
+    },
+  });
+
+  const requestOtpMutation = useMutation({
+    mutationFn: () => requestPaymentOtp(sessionId, { cardNumber: cardNumber.trim() }),
+    onSuccess(data) {
+      setErrorMessage('');
+      setOtpSentTo(data.to || session?.customerEmail || '');
+      setOtpCooldown(30);
+    },
+    onError(err) {
+      setErrorMessage(err.message);
+    },
+  });
+
+  const verifyOtpMutation = useMutation({
+    mutationFn: () => verifyPaymentOtp(sessionId, { otp: otpCode.trim() }),
     onSuccess(updated) {
       setErrorMessage('');
       queryClient.setQueryData(['payment-session', sessionId], updated);
@@ -115,22 +156,23 @@ export default function PaymentPage() {
     }
   }
 
-  function handleVerifyDirectPayment(e) {
-    e.preventDefault();
+  function handleSendOtp() {
     setErrorMessage('');
-    if (accountNumber.trim().length < 6) {
-      setErrorMessage(
-        method === 'ewallet'
-          ? 'Vui lòng nhập số điện thoại ví điện tử hợp lệ.'
-          : 'Vui lòng nhập số thẻ nội địa hợp lệ.'
-      );
+    if (cardNumber.replace(/\s+/g, '').length < 8) {
+      setErrorMessage('Vui lòng nhập số thẻ nội địa hợp lệ (tối thiểu 8 chữ số).');
       return;
     }
+    requestOtpMutation.mutate();
+  }
+
+  function handleVerifyCardPayment(e) {
+    e.preventDefault();
+    setErrorMessage('');
     if (!/^\d{6}$/.test(otpCode.trim())) {
       setErrorMessage('Vui lòng nhập đúng mã xác thực OTP gồm 6 chữ số.');
       return;
     }
-    confirmMutation.mutate({ outcome: 'SUCCESS' });
+    verifyOtpMutation.mutate();
   }
 
   if (isLoading) {
@@ -222,9 +264,18 @@ export default function PaymentPage() {
                 </div>
               </div>
 
-              {method === 'qr' ? (
+              {method === 'qr' || method === 'ewallet' ? (
                 <div className="space-y-4">
                   <div className="flex flex-col items-center rounded-xl border border-slate-200 bg-white p-5 text-center">
+                    <span
+                      className={`mb-2 rounded-full px-3 py-0.5 text-xs font-semibold ${
+                        method === 'ewallet'
+                          ? 'bg-pink-100 text-pink-700'
+                          : 'bg-rose-100 text-rose-700'
+                      }`}
+                    >
+                      {method === 'ewallet' ? 'Quét mã bằng Ví MoMo / ZaloPay' : 'Quét mã VietQR / Ngân hàng'}
+                    </span>
                     {qrDataUrl ? (
                       <img
                         src={qrDataUrl}
@@ -237,7 +288,7 @@ export default function PaymentPage() {
                       </div>
                     )}
                     <p className="mt-3 text-xs text-slate-600">
-                      Nội dung chuyển khoản:{' '}
+                      Nội dung thanh toán:{' '}
                       <span className="font-mono font-bold text-slate-900">
                         {session.bookingCode}
                       </span>
@@ -279,21 +330,44 @@ export default function PaymentPage() {
                   </div>
                 </div>
               ) : (
-                <form onSubmit={handleVerifyDirectPayment} className="space-y-4">
+                <form onSubmit={handleVerifyCardPayment} className="space-y-4">
                   <div>
                     <label
-                      htmlFor="payment-account"
+                      htmlFor="payment-card"
                       className="mb-1 block text-sm font-medium text-slate-700"
                     >
-                      {method === 'ewallet' ? 'Số điện thoại ví điện tử' : 'Số thẻ nội địa (ATM / Napas)'}
+                      Số thẻ nội địa (ATM / Napas)
                     </label>
-                    <Input
-                      id="payment-account"
-                      value={accountNumber}
-                      onChange={(e) => setAccountNumber(e.target.value)}
-                      placeholder={method === 'ewallet' ? '0901234567' : '9704 0000 1234 5678'}
-                    />
+                    <div className="flex gap-2">
+                      <Input
+                        id="payment-card"
+                        value={cardNumber}
+                        onChange={(e) => setCardNumber(e.target.value)}
+                        placeholder="9704 0000 1234 5678"
+                        className="flex-1"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={requestOtpMutation.isPending || otpCooldown > 0}
+                        onClick={handleSendOtp}
+                        className="shrink-0"
+                      >
+                        <Mail className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                        {requestOtpMutation.isPending
+                          ? 'Đang gửi...'
+                          : otpCooldown > 0
+                            ? `Gửi lại (${otpCooldown}s)`
+                            : 'Gửi mã OTP'}
+                      </Button>
+                    </div>
                   </div>
+
+                  {otpSentTo && (
+                    <Alert variant="success">
+                      Mã OTP 6 chữ số đã được gửi tới <strong>{otpSentTo}</strong> (hiệu lực 3 phút).
+                    </Alert>
+                  )}
 
                   <div>
                     <label
@@ -308,7 +382,7 @@ export default function PaymentPage() {
                       maxLength={6}
                       value={otpCode}
                       onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                      placeholder="Nhập 6 chữ số OTP"
+                      placeholder="Nhập 6 chữ số OTP từ email"
                     />
                   </div>
 
@@ -317,10 +391,10 @@ export default function PaymentPage() {
                       type="submit"
                       variant="primary"
                       className="w-full sm:flex-1"
-                      disabled={confirmMutation.isPending}
+                      disabled={verifyOtpMutation.isPending}
                     >
                       <ShieldCheck className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                      <span>{confirmMutation.isPending ? 'Đang xác thực...' : 'Xác thực thanh toán'}</span>
+                      <span>{verifyOtpMutation.isPending ? 'Đang xác thực...' : 'Xác thực thanh toán'}</span>
                     </Button>
                     <Button
                       type="button"

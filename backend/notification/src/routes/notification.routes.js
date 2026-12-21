@@ -16,6 +16,7 @@ export function createNotificationRouter({ transporter, mailFrom, publicKeyPem }
   router.post('/e-ticket', requireServiceToken, controller.sendTicketEmail);
   router.post('/ticket-email', requireServiceToken, controller.sendTicketEmail);
   router.post('/booking-cancelled', requireServiceToken, controller.sendBookingCancelledEmail);
+  router.post('/payment-otp', requireServiceToken, controller.sendPaymentOtpEmail);
 
   return router;
 }
