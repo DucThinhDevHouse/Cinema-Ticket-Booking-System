@@ -72,13 +72,36 @@ export function validateNoOrphanSeats(seatsInRoom, selectedSeatIds) {
     const hasSelectionInRow = sorted.some((s) => selectedSet.has(Number(s.id)));
     if (!hasSelectionInRow) continue;
 
+    // Measure initial contiguous available segment lengths (before this selection)
+    const initialRunLenBySeatId = new Map();
+    let initRun = [];
+    const flushInitRun = () => {
+      for (const s of initRun) {
+        initialRunLenBySeatId.set(Number(s.id), initRun.length);
+      }
+      initRun = [];
+    };
+    for (let i = 0; i < sorted.length; i++) {
+      const seat = sorted[i];
+      if (isSeatUnavailableForUser(seat)) {
+        flushInitRun();
+      } else {
+        if (initRun.length > 0 && seat.colNumber !== initRun[initRun.length - 1].colNumber + 1) {
+          flushInitRun();
+        }
+        initRun.push(seat);
+      }
+    }
+    flushInitRun();
+
     // Identify contiguous segments of available seats after selection
     let run = [];
 
     const flushRun = () => {
       if (run.length === 1) {
         const loneSeat = run[0];
-        if (loneSeat.seatType !== SEAT_TYPES.COUPLE) {
+        const initialBlockSize = initialRunLenBySeatId.get(Number(loneSeat.id)) ?? 0;
+        if (loneSeat.seatType !== SEAT_TYPES.COUPLE && initialBlockSize > 2) {
           const leftNeighbor = sorted.find((s) => s.colNumber === loneSeat.colNumber - 1);
           const rightNeighbor = sorted.find((s) => s.colNumber === loneSeat.colNumber + 1);
           const touchesSelection =

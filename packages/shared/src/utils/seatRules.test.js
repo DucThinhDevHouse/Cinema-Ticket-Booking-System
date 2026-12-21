@@ -100,4 +100,14 @@ describe('validateNoOrphanSeats', () => {
     });
     expect(validateNoOrphanSeats(coupleRow, [coupleRow[1].id]).valid).toBe(true);
   });
+
+  it('allows selecting 1 seat when only a 2-seat contiguous block remains', () => {
+    const twoLeft = makeRow('A', 4, {
+      3: { status: 'booked' },
+      4: { status: 'booked' },
+    });
+    const res = validateNoOrphanSeats(twoLeft, [twoLeft[0].id]);
+    expect(res.valid).toBe(true);
+    expect(res.orphanSeatCodes).toEqual([]);
+  });
 });
