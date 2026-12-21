@@ -110,4 +110,14 @@ describe('validateNoOrphanSeats', () => {
     expect(res.valid).toBe(true);
     expect(res.orphanSeatCodes).toEqual([]);
   });
+
+  it('allows selecting N-1 seats in an N-seat contiguous block (e.g. 6 seats in a 7-seat block)', () => {
+    const sevenLeft = makeRow('G', 10, {
+      8: { status: 'booked' },
+    });
+    const pickG1toG6 = sevenLeft.slice(0, 6).map((s) => s.id);
+    const pickG2toG7 = sevenLeft.slice(1, 7).map((s) => s.id);
+    expect(validateNoOrphanSeats(sevenLeft, pickG1toG6).valid).toBe(true);
+    expect(validateNoOrphanSeats(sevenLeft, pickG2toG7).valid).toBe(true);
+  });
 });

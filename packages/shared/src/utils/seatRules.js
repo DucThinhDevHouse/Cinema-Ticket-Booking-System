@@ -72,12 +72,14 @@ export function validateNoOrphanSeats(seatsInRoom, selectedSeatIds) {
     const hasSelectionInRow = sorted.some((s) => selectedSet.has(Number(s.id)));
     if (!hasSelectionInRow) continue;
 
-    // Measure initial contiguous available segment lengths (before this selection)
-    const initialRunLenBySeatId = new Map();
+    // Measure initial contiguous available segment sizes & how many seats user picked in each
+    const initialBlockBySeatId = new Map();
     let initRun = [];
     const flushInitRun = () => {
+      const selectedInBlock = initRun.filter((s) => selectedSet.has(Number(s.id))).length;
+      const info = { size: initRun.length, selectedInBlock };
       for (const s of initRun) {
-        initialRunLenBySeatId.set(Number(s.id), initRun.length);
+        initialBlockBySeatId.set(Number(s.id), info);
       }
       initRun = [];
     };
@@ -100,8 +102,10 @@ export function validateNoOrphanSeats(seatsInRoom, selectedSeatIds) {
     const flushRun = () => {
       if (run.length === 1) {
         const loneSeat = run[0];
-        const initialBlockSize = initialRunLenBySeatId.get(Number(loneSeat.id)) ?? 0;
-        if (loneSeat.seatType !== SEAT_TYPES.COUPLE && initialBlockSize > 2) {
+        const blockInfo = initialBlockBySeatId.get(Number(loneSeat.id));
+        const unavoidableSingleLeft =
+          blockInfo && blockInfo.size - blockInfo.selectedInBlock === 1;
+        if (loneSeat.seatType !== SEAT_TYPES.COUPLE && !unavoidableSingleLeft) {
           const leftNeighbor = sorted.find((s) => s.colNumber === loneSeat.colNumber - 1);
           const rightNeighbor = sorted.find((s) => s.colNumber === loneSeat.colNumber + 1);
           const touchesSelection =
