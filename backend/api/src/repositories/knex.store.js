@@ -401,7 +401,7 @@ export function createKnexStore(db) {
       const nowIso = new Date(now).toISOString();
       const overdue = await knexRef('bookings')
         .where({ status: BOOKING_STATUSES.PENDING })
-        .andWhereNotNull('expires_at')
+        .whereNotNull('expires_at')
         .andWhere('expires_at', '<=', nowIso)
         .select('id');
       if (overdue.length > 0) {
