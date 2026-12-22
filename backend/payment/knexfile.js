@@ -13,14 +13,14 @@ export default {
     client: 'pg',
     connection: process.env.PAYMENT_DATABASE_URL || process.env.DATABASE_URL,
     pool: poolConfig,
-    migrations: { directory: './db/migrations' },
+    migrations: { directory: './db/migrations', tableName: 'knex_migrations_payment' },
     seeds: { directory: './db/seeds' },
   },
   production: {
     client: 'pg',
     connection: process.env.DATABASE_URL || process.env.PAYMENT_DATABASE_URL,
     pool: poolConfig,
-    migrations: { directory: './db/migrations' },
+    migrations: { directory: './db/migrations', tableName: 'knex_migrations_payment' },
     seeds: { directory: './db/seeds' },
   },
 };

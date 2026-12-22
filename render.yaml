@@ -3,10 +3,6 @@ databases:
     databaseName: cinema_api
     user: cinema_user
     plan: free
-  - name: cinema-payment-db
-    databaseName: cinema_payment
-    user: cinema_user
-    plan: free
 
 services:
   - type: web
@@ -58,7 +54,7 @@ services:
         value: "4001"
       - key: DATABASE_URL
         fromDatabase:
-          name: cinema-payment-db
+          name: cinema-api-db
           property: connectionString
       - key: DB_STATEMENT_TIMEOUT_MS
         value: "5000"
