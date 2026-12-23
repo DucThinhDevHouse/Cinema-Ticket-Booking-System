@@ -27,7 +27,7 @@ beforeAll(async () => {
     ? knex({ client: 'pg', connection: process.env.TEST_DATABASE_URL })
     : newDb().adapters.createKnex();
 
-  await db.schema.dropTableIfExists('webhook_events');
+  await db.schema.dropTableIfExists('payment_webhook_events');
   await db.schema.dropTableIfExists('payment_sessions');
   await createPaymentTables(db);
 

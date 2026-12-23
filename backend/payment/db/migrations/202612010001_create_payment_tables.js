@@ -15,7 +15,7 @@ export async function up(knex) {
     table.timestamp('updated_at').defaultTo(knex.fn.now());
   });
 
-  await knex.schema.createTable('webhook_events', (table) => {
+  await knex.schema.createTable('payment_webhook_events', (table) => {
     table.string('event_id', 64).primary();
     table.string('payment_session_id', 64).notNullable().index();
     table.string('event_type', 64).notNullable();
@@ -26,6 +26,6 @@ export async function up(knex) {
 }
 
 export async function down(knex) {
-  await knex.schema.dropTableIfExists('webhook_events');
+  await knex.schema.dropTableIfExists('payment_webhook_events');
   await knex.schema.dropTableIfExists('payment_sessions');
 }

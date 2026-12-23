@@ -94,7 +94,7 @@ export function createPaymentService({
     const now = new Date().toISOString();
 
     await db.transaction(async (trx) => {
-      await trx('webhook_events').insert({
+      await trx('payment_webhook_events').insert({
         event_id: eventId,
         payment_session_id: existing.id,
         event_type: eventType,
@@ -142,7 +142,7 @@ export function createPaymentService({
       logger?.warn({ err: err.message, eventId, requestId }, 'Webhook delivery failed');
     }
 
-    await db('webhook_events').where({ event_id: eventId }).update({ delivered });
+    await db('payment_webhook_events').where({ event_id: eventId }).update({ delivered });
     await db('payment_sessions')
       .where({ id: sessionId })
       .update({
@@ -192,7 +192,7 @@ export function createPaymentService({
     const now = new Date().toISOString();
 
     await db.transaction(async (trx) => {
-      await trx('webhook_events').insert({
+      await trx('payment_webhook_events').insert({
         event_id: eventId,
         payment_session_id: existing.id,
         event_type: eventType,
@@ -240,7 +240,7 @@ export function createPaymentService({
       logger?.warn({ err: err.message, eventId, requestId }, 'Refund webhook delivery failed');
     }
 
-    await db('webhook_events').where({ event_id: eventId }).update({ delivered });
+    await db('payment_webhook_events').where({ event_id: eventId }).update({ delivered });
     await db('payment_sessions')
       .where({ id: sessionId })
       .update({

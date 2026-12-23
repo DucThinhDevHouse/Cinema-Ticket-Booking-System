@@ -14,7 +14,8 @@ export function createPaymentDb(connectionString, statementTimeoutMs = 5000) {
       }
     },
     migrations: {
-      directory: fileURLToPath(new URL('../db/migrations', import.meta.url))
+      directory: fileURLToPath(new URL('../db/migrations', import.meta.url)),
+      tableName: 'knex_migrations_payment'
     },
     seeds: {
       directory: fileURLToPath(new URL('../db/seeds', import.meta.url))
