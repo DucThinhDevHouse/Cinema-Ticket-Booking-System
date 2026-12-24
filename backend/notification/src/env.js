@@ -20,13 +20,16 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4002),
   CORS_ALLOWED_ORIGINS: z.string().default('http://localhost:5173'),
-  SERVICE_JWT_PUBLIC_KEY_BASE64: z.string().min(1, 'SERVICE_JWT_PUBLIC_KEY_BASE64 is required'),
-  SMTP_HOST: z.string().default('localhost'),
+  SERVICE_JWT_PUBLIC_KEY_BASE64: z.string().trim().min(1, 'SERVICE_JWT_PUBLIC_KEY_BASE64 is required'),
+  SMTP_HOST: z.string().trim().min(1).default('localhost'),
   SMTP_PORT: z.coerce.number().int().positive().default(1025),
   SMTP_SECURE: booleanEnvSchema.default(false),
-  SMTP_USER: z.string().optional().default(''),
-  SMTP_PASS: z.string().optional().default(''),
-  SMTP_FROM: z.string().default('Cinema Ticket Booking <no-reply@cinema.local>')
+  SMTP_USER: z.string().trim().optional().default(''),
+  SMTP_PASS: z.string().trim().optional().default(''),
+  SMTP_FROM: z.string().trim().min(1).default('Cinema Ticket Booking <no-reply@cinema.local>'),
+  SMTP_CONNECTION_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
+  SMTP_GREETING_TIMEOUT_MS: z.coerce.number().int().positive().default(15000),
+  SMTP_SOCKET_TIMEOUT_MS: z.coerce.number().int().positive().default(20000)
 });
 
 export function loadNotificationEnv(source = process.env) {
@@ -40,7 +43,10 @@ export function loadNotificationEnv(source = process.env) {
     SMTP_SECURE: source.SMTP_SECURE,
     SMTP_USER: source.SMTP_USER,
     SMTP_PASS: source.SMTP_PASS,
-    SMTP_FROM: source.SMTP_FROM ?? source.MAIL_FROM
+    SMTP_FROM: source.SMTP_FROM ?? source.MAIL_FROM,
+    SMTP_CONNECTION_TIMEOUT_MS: source.SMTP_CONNECTION_TIMEOUT_MS,
+    SMTP_GREETING_TIMEOUT_MS: source.SMTP_GREETING_TIMEOUT_MS,
+    SMTP_SOCKET_TIMEOUT_MS: source.SMTP_SOCKET_TIMEOUT_MS
   });
 
   return {

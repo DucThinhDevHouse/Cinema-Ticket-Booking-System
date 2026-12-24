@@ -104,6 +104,10 @@ export function createServiceTokenMiddleware({
   return async (req, res, next) => {
     const authHeader = req.get('authorization') || '';
     if (!authHeader.startsWith('Bearer ')) {
+      req.log?.warn(
+        { reason: 'MISSING_TOKEN', expectedAudience, requestId: req.requestId || req.id },
+        'Service token missing'
+      );
       return sendProblem(res, req, 401, 'Missing service token', { code: 'UNAUTHORIZED' });
     }
     const token = authHeader.slice(7).trim();
@@ -118,8 +122,16 @@ export function createServiceTokenMiddleware({
       return next();
     } catch (err) {
       if (err.code === 'INSUFFICIENT_SCOPE') {
+        req.log?.warn(
+          { reason: 'INSUFFICIENT_SCOPE', expectedAudience, requiredScope, requestId: req.requestId || req.id },
+          'Service token scope rejected'
+        );
         return sendProblem(res, req, 403, 'Insufficient service token scope', { code: 'FORBIDDEN' });
       }
+      req.log?.warn(
+        { reason: err.code || 'INVALID_TOKEN', detail: err.message, expectedAudience, requestId: req.requestId || req.id },
+        'Service token verification failed'
+      );
       return sendProblem(res, req, 401, 'Invalid or expired service token', { code: 'UNAUTHORIZED' });
     }
   };

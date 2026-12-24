@@ -24,6 +24,7 @@ import {
   toUserDto,
   verifyPassword,
 } from './auth.service.js';
+import { dispatchVerificationEmail } from '../webhooks/payment-webhook.routes.js';
 
 const registerSchema = z.object({
   email: z.string().trim().email('Email không hợp lệ').max(255),
@@ -108,6 +109,20 @@ export function createAuthRouter(store) {
         resource: 'user',
         resourceId: user.id,
         ipAddress: req.ip,
+      });
+
+      const webBaseUrl = (
+        process.env.WEB_APP_URL ||
+        (process.env.CORS_ALLOWED_ORIGINS || 'http://localhost:5173').split(',')[0]
+      ).trim().replace(/\/$/, '');
+      const verifyUrl = `${webBaseUrl}/login?verifyToken=${encodeURIComponent(rawToken)}`;
+
+      await dispatchVerificationEmail({
+        to: user.email,
+        fullName: user.fullName,
+        verifyUrl,
+        requestId: req.id,
+        log: req.log,
       });
 
       res.status(201).json({

@@ -60,6 +60,13 @@ export const sendBookingCancelledEmailSchema = z.object({
   reason: z.string().trim().max(300).optional()
 });
 
+export const sendPaymentOtpSchema = z.object({
+  to: z.email(),
+  bookingCode: z.string().trim().min(4).max(32),
+  otp: z.string().trim().regex(/^\d{6}$/, 'OTP must be 6 digits'),
+  amount: z.number().int().nonnegative()
+});
+
 export const checkinScanSchema = z.object({
   code: z.string().trim().min(4, 'Ticket or booking code is required').max(128)
 });

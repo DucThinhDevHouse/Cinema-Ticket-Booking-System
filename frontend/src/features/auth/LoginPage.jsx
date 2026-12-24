@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { LogIn } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext.jsx';
+import { apiRequest } from '@/lib/apiClient.js';
 import { Card } from '@/components/ui/Card.jsx';
 import { Input } from '@/components/ui/Input.jsx';
 import { Button } from '@/components/ui/Button.jsx';
@@ -18,7 +19,31 @@ export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [serverError, setServerError] = useState(null);
+  const [verifyNotice, setVerifyNotice] = useState(null);
+
+  useEffect(() => {
+    const verifyToken = searchParams.get('verifyToken');
+    if (!verifyToken) return;
+    let active = true;
+    apiRequest('/auth/verify-email', {
+      method: 'POST',
+      body: { token: verifyToken },
+    })
+      .then(() => {
+        if (!active) return;
+        setVerifyNotice('Xác thực email thành công! Bạn có thể đăng nhập ngay.');
+        setSearchParams({}, { replace: true });
+      })
+      .catch((err) => {
+        if (!active) return;
+        setServerError(err.message || 'Liên kết xác thực email không hợp lệ hoặc đã hết hạn.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [searchParams, setSearchParams]);
 
   const {
     register,
@@ -58,6 +83,12 @@ export default function LoginPage() {
             Đăng nhập để quản lý đặt vé và nhận ưu đãi thành viên
           </p>
         </div>
+
+        {verifyNotice && (
+          <div role="status" className="mb-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
+            {verifyNotice}
+          </div>
+        )}
 
         {serverError && (
           <div role="alert" className="mb-4 rounded-lg bg-rose-50 p-3 text-sm text-rose-700">

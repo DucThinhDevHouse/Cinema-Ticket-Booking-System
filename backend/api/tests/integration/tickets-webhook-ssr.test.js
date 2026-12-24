@@ -1,8 +1,17 @@
-import { describe, expect, it, beforeAll } from 'vitest';
+import { describe, expect, it, beforeAll, vi } from 'vitest';
 import request from 'supertest';
 import { SignJWT } from 'jose';
-import { signWebhookPayload } from '@cinema/shared-s2s';
+import {
+  generateEd25519KeyPair,
+  signWebhookPayload,
+  verifyServiceToken,
+} from '@cinema/shared-s2s';
 import { createApp } from '../../src/app.js';
+import {
+  dispatchPaymentOtpEmail,
+  dispatchTicketEmail,
+  dispatchVerificationEmail,
+} from '../../src/modules/webhooks/payment-webhook.routes.js';
 
 const JWT_SECRET = 'test_jwt_access_secret_at_least_32_bytes_long';
 const WEBHOOK_SECRET = 'test_webhook_hmac_secret_at_least_32_bytes';
@@ -212,5 +221,85 @@ describe('Tickets check-in, HMAC payment webhook, and SSR share integration', ()
 
     const missingMovie = await request(app).get('/share/movies/phim-khong-ton-tai');
     expect(missingMovie.status).toBe(404);
+  });
+
+  it('S2S notification dispatchers sign valid Ed25519 JWTs for verify-email, payment-otp, and e-ticket', async () => {
+    const pair = await generateEd25519KeyPair();
+    const prevPriv = process.env.SERVICE_JWT_PRIVATE_KEY_BASE64;
+    const prevUrl = process.env.NOTIFICATION_SERVICE_URL;
+    process.env.SERVICE_JWT_PRIVATE_KEY_BASE64 = Buffer.from(pair.privateKeyPem, 'utf8').toString('base64');
+    process.env.NOTIFICATION_SERVICE_URL = 'https://cinema-notification.onrender.com';
+
+    const calls = [];
+    const mockFetch = vi.fn(async (url, options) => {
+      calls.push({ url, options });
+      return { ok: true, status: 202, text: async () => '' };
+    });
+
+    try {
+      const verifyRes = await dispatchVerificationEmail({
+        to: 'user@gmail.com',
+        fullName: 'Nguyễn Văn A',
+        verifyUrl: 'https://cineviet.vercel.app/login?verifyToken=abc1234567',
+        requestId: 'req-s2s-1',
+        fetchImpl: mockFetch,
+      });
+      expect(verifyRes.ok).toBe(true);
+
+      const otpOk = await dispatchPaymentOtpEmail({
+        to: 'user@gmail.com',
+        bookingCode: 'CNM-ATM001',
+        otp: '123456',
+        amount: 190000,
+        requestId: 'req-s2s-2',
+        fetchImpl: mockFetch,
+      });
+      expect(otpOk).toBe(true);
+
+      const ticketRes = await dispatchTicketEmail({
+        booking: {
+          status: 'paid',
+          customerEmail: 'user@gmail.com',
+          customerName: 'Nguyễn Văn A',
+          bookingCode: 'CNM-ATM001',
+          totalAmount: 190000,
+          seats: [{ seatCode: 'A1' }],
+          showtime: {
+            startTime: '2026-12-25T12:30:00.000Z',
+            movie: { title: 'Phim Test' },
+            cinema: { name: 'Rạp Q1' },
+            room: { name: 'Phòng 1' },
+          },
+        },
+        tickets: [{ qrCode: 'QR-CNM-ATM001-A1' }],
+        requestId: 'req-s2s-3',
+        fetchImpl: mockFetch,
+      });
+      expect(ticketRes.ok).toBe(true);
+
+      expect(calls).toHaveLength(3);
+      expect(calls[0].url).toBe('https://cinema-notification.onrender.com/api/v1/notifications/verify-email');
+      expect(calls[1].url).toBe('https://cinema-notification.onrender.com/api/v1/notifications/payment-otp');
+      expect(calls[2].url).toBe('https://cinema-notification.onrender.com/api/v1/notifications/e-ticket');
+
+      for (const call of calls) {
+        const authHeader = call.options.headers.get('authorization');
+        expect(authHeader).toMatch(/^Bearer /);
+        const token = authHeader.slice(7);
+        const payload = await verifyServiceToken({
+          token,
+          publicKeyPem: Buffer.from(pair.publicKeyPem, 'utf8').toString('base64'),
+          expectedAudience: 'notification-service',
+          requiredScope: 'notifications:send',
+        });
+        expect(payload.iss).toBe('cinema-api');
+        expect(payload.exp - payload.iat).toBeLessThanOrEqual(60);
+      }
+    } finally {
+      if (prevPriv === undefined) delete process.env.SERVICE_JWT_PRIVATE_KEY_BASE64;
+      else process.env.SERVICE_JWT_PRIVATE_KEY_BASE64 = prevPriv;
+      if (prevUrl === undefined) delete process.env.NOTIFICATION_SERVICE_URL;
+      else process.env.NOTIFICATION_SERVICE_URL = prevUrl;
+    }
   });
 });

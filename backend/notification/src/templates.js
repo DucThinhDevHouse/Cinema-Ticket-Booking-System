@@ -129,3 +129,27 @@ export function renderBookingCancelledEmailHtml({
   </body>
 </html>`;
 }
+
+export function renderPaymentOtpEmailHtml({ bookingCode, otp, amount }) {
+  const safeCode = escapeHtml(bookingCode);
+  const safeOtp = escapeHtml(otp);
+  const safeAmount = escapeHtml(formatVietnamCurrency(amount));
+
+  return `<!doctype html>
+<html lang="vi">
+  <body style="font-family: system-ui, -apple-system, sans-serif; color: #0f172a; line-height: 1.6;">
+    <div style="max-width: 480px; margin: 0 auto; padding: 24px; border: 1px solid #e2e8f0; border-radius: 12px;">
+      <h1 style="margin: 0 0 8px; font-size: 20px; color: #0f172a;">Mã xác thực thanh toán OTP</h1>
+      <p style="margin: 0 0 16px; color: #475569; font-size: 14px;">
+        Đơn đặt vé <strong>${safeCode}</strong> · Số tiền: <strong style="color: #e11d48;">${safeAmount}</strong>
+      </p>
+      <div style="background: #0f172a; color: #fcd34d; font-size: 32px; font-weight: 800; letter-spacing: 8px; text-align: center; padding: 16px; border-radius: 10px; margin: 16px 0;">
+        ${safeOtp}
+      </div>
+      <p style="margin: 0; color: #64748b; font-size: 13px;">
+        Mã OTP có hiệu lực trong 3 phút. Không chia sẻ mã này cho bất kỳ ai.
+      </p>
+    </div>
+  </body>
+</html>`;
+}

@@ -1,8 +1,9 @@
 import { loadNotificationEnv } from './env.js';
-import { createMailTransport } from './mailer.js';
+import { buildMailTransportOptions, createMailTransport } from './mailer.js';
 import { createNotificationApp } from './app.js';
 
 const env = loadNotificationEnv();
+const transportOptions = buildMailTransportOptions(env);
 const transporter = createMailTransport(env);
 const app = createNotificationApp({ env, transporter });
 
@@ -10,6 +11,11 @@ app.listen(env.NOTIFICATION_PORT, () => {
   console.log(JSON.stringify({
     service: 'notification',
     message: 'Notification service listening',
-    port: env.NOTIFICATION_PORT
+    port: env.NOTIFICATION_PORT,
+    smtpHost: transportOptions.host,
+    smtpPort: transportOptions.port,
+    smtpSecure: transportOptions.secure,
+    smtpAuthEnabled: Boolean(transportOptions.auth),
+    requireTLS: Boolean(transportOptions.requireTLS)
   }));
 });

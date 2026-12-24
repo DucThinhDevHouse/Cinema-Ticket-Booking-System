@@ -23,6 +23,8 @@ services:
           property: connectionString
       - key: DB_STATEMENT_TIMEOUT_MS
         value: "5000"
+      - key: S2S_HTTP_TIMEOUT_MS
+        value: "15000"
       - key: PAYMENT_SERVICE_URL
         sync: false
       - key: NOTIFICATION_SERVICE_URL
@@ -94,4 +96,4 @@ services:
       - key: SMTP_PASS
         sync: false
       - key: SMTP_FROM
-        value: "Cinema Ticket Booking <no-reply@cinema.local>"
+        sync: false

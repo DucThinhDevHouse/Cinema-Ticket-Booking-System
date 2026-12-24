@@ -81,7 +81,14 @@ export function createSafeErrorHandler(logger) {
     }
 
     logger?.error(
-      { err: err?.message, code: err?.code, requestId: req?.requestId || req?.id },
+      {
+        err: err?.message,
+        code: err?.code,
+        responseCode: err?.responseCode,
+        command: err?.command,
+        errno: err?.errno,
+        requestId: req?.requestId || req?.id
+      },
       'Unhandled service error'
     );
 

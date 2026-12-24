@@ -2,9 +2,11 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import express from 'express';
 import { formatVnd } from '@cinema/shared';
-import { fetchWithTimeout, signServiceToken } from '@cinema/shared-s2s';
 import { localPaymentSessions } from './bookings.controller.js';
-import { dispatchTicketEmail } from '../webhooks/payment-webhook.routes.js';
+import {
+  dispatchPaymentOtpEmail,
+  dispatchTicketEmail,
+} from '../webhooks/payment-webhook.routes.js';
 
 const paymentOtpStore = new Map();
 
@@ -68,7 +70,7 @@ async function fetchSession(sessionId) {
   }
 }
 
-async function confirmSession(store, sessionId, outcome, failureReason) {
+async function confirmSession(store, sessionId, outcome, failureReason, { requestId, log } = {}) {
   if (String(sessionId).startsWith('local-')) {
     const session = localPaymentSessions.get(sessionId);
     if (!session) return null;
@@ -89,6 +91,8 @@ async function confirmSession(store, sessionId, outcome, failureReason) {
       await dispatchTicketEmail({
         booking: result.booking,
         tickets: result.tickets,
+        requestId,
+        log,
       });
     }
     return session;
@@ -115,33 +119,7 @@ async function confirmSession(store, sessionId, outcome, failureReason) {
 }
 
 async function sendOtpEmail({ to, bookingCode, otp, amount, requestId, log }) {
-  const privateKey = process.env.SERVICE_JWT_PRIVATE_KEY_BASE64;
-  const notifUrl = process.env.NOTIFICATION_SERVICE_URL;
-  if (!privateKey || !notifUrl) return false;
-
-  try {
-    const token = await signServiceToken({
-      privateKeyPem: privateKey,
-      issuer: 'cinema-api',
-      audience: 'notification-service',
-      scope: 'notifications:send',
-      expiresInSeconds: 60,
-    });
-    const res = await fetchWithTimeout(`${notifUrl.replace(/\/$/, '')}/api/v1/notifications/payment-otp`, {
-      method: 'POST',
-      timeoutMs: Number(process.env.S2S_HTTP_TIMEOUT_MS || 5000),
-      requestId,
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ to, bookingCode, otp, amount }),
-    });
-    return res.ok;
-  } catch (err) {
-    log?.warn({ err: err.message, bookingCode }, 'Failed to send payment OTP email');
-    return false;
-  }
+  return dispatchPaymentOtpEmail({ to, bookingCode, otp, amount, requestId, log });
 }
 
 function renderMobilePaymentPage({ session, method = 'qr', error = null }) {
@@ -319,7 +297,10 @@ export function createPaymentQrRouter(store) {
     }
 
     paymentOtpStore.delete(sessionId);
-    const updated = await confirmSession(store, sessionId, 'SUCCESS', null);
+    const updated = await confirmSession(store, sessionId, 'SUCCESS', null, {
+      requestId: req.id,
+      log: req.log,
+    });
     if (!updated) {
       return res.status(404).json({ detail: 'Không tìm thấy phiên thanh toán' });
     }
@@ -349,7 +330,8 @@ export function createPaymentQrRouter(store) {
         store,
         req.params.sessionId,
         outcome,
-        req.body?.failureReason
+        req.body?.failureReason,
+        { requestId: req.id, log: req.log }
       );
       res
         .status(updated ? 200 : 404)

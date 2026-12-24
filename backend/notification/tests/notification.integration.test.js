@@ -6,6 +6,7 @@ import {
 } from '@cinema/shared-s2s';
 import { createNotificationApp } from '../src/app.js';
 import { loadNotificationEnv } from '../src/env.js';
+import { buildMailTransportOptions } from '../src/mailer.js';
 
 let keyPair;
 let publicKeyBase64;
@@ -126,6 +127,38 @@ describe('Notification Service integration tests', () => {
     expect(html).toContain('20/12/2026, 19:30');
     expect(html).not.toContain('<img src=x onerror=alert(1)>');
     expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(sentEmails[0].attachments).toHaveLength(1);
+    expect(sentEmails[0].attachments[0].filename).toBe('ticket-CNM-2026A1.png');
+  });
+
+  it('POST /api/v1/notifications/payment-otp sends escaped OTP HTML and validates 6 digit OTP', async () => {
+    sentEmails = [];
+    const token = await makeToken();
+    const okRes = await request(app)
+      .post('/api/v1/notifications/payment-otp')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        to: 'buyer@gmail.com',
+        bookingCode: 'CNM-OTP1<script>',
+        otp: '654321',
+        amount: 190000
+      });
+    expect(okRes.status).toBe(202);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].html).toContain('654321');
+    expect(sentEmails[0].html).toContain('190.000 đ');
+    expect(sentEmails[0].html).not.toContain('<script>');
+
+    const badOtp = await request(app)
+      .post('/api/v1/notifications/payment-otp')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        to: 'buyer@gmail.com',
+        bookingCode: 'CNM-OTP1',
+        otp: '12345',
+        amount: 190000
+      });
+    expect(badOtp.status).toBe(400);
   });
 
   it('POST /api/v1/notifications/booking-cancelled sends escaped HTML cancellation email and validates payload', async () => {
@@ -185,5 +218,42 @@ describe('Notification Service integration tests', () => {
     expect(parsedTrue.SMTP_SECURE).toBe(true);
 
     expect(() => loadNotificationEnv({})).toThrow();
+  });
+
+  it('buildMailTransportOptions configures both local Mailpit and Gmail SMTP 587 safely', () => {
+    const mailpitOpts = buildMailTransportOptions(
+      loadNotificationEnv({
+        SERVICE_JWT_PUBLIC_KEY_BASE64: publicKeyBase64,
+        SMTP_HOST: 'mailpit',
+        SMTP_PORT: '1025',
+        SMTP_SECURE: 'false'
+      })
+    );
+    expect(mailpitOpts.host).toBe('mailpit');
+    expect(mailpitOpts.port).toBe(1025);
+    expect(mailpitOpts.secure).toBe(false);
+    expect(mailpitOpts.auth).toBeUndefined();
+    expect(mailpitOpts.requireTLS).toBeUndefined();
+    expect(mailpitOpts.family).toBe(4);
+    expect(mailpitOpts.connectionTimeout).toBe(15000);
+
+    const gmailOpts = buildMailTransportOptions(
+      loadNotificationEnv({
+        SERVICE_JWT_PUBLIC_KEY_BASE64: publicKeyBase64,
+        SMTP_HOST: ' smtp.gmail.com ',
+        SMTP_PORT: '587',
+        SMTP_SECURE: 'false',
+        SMTP_USER: ' demo@gmail.com ',
+        SMTP_PASS: ' app-pass-value '
+      })
+    );
+    expect(gmailOpts.host).toBe('smtp.gmail.com');
+    expect(gmailOpts.port).toBe(587);
+    expect(gmailOpts.secure).toBe(false);
+    expect(gmailOpts.requireTLS).toBe(true);
+    expect(gmailOpts.family).toBe(4);
+    expect(gmailOpts.auth).toEqual({ user: 'demo@gmail.com', pass: 'app-pass-value' });
+    expect(gmailOpts.greetingTimeout).toBe(15000);
+    expect(gmailOpts.socketTimeout).toBe(20000);
   });
 });
