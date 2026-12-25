@@ -9,6 +9,8 @@ const REDACT_PATHS = [
   'auth.pass',
   'smtpPass',
   'SMTP_PASS',
+  'BREVO_API_KEY',
+  'RESEND_API_KEY',
   'privateKey',
   'privateKeyPem',
   'SERVICE_JWT_PRIVATE_KEY_BASE64',

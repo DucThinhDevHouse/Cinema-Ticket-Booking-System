@@ -6,7 +6,12 @@ import {
 } from '@cinema/shared-s2s';
 import { createNotificationApp } from '../src/app.js';
 import { loadNotificationEnv } from '../src/env.js';
-import { buildMailTransportOptions } from '../src/mailer.js';
+import {
+  buildMailTransportOptions,
+  createMailTransport,
+  getMailTransportMode,
+  parseFromAddress
+} from '../src/mailer.js';
 
 let keyPair;
 let publicKeyBase64;
@@ -255,5 +260,79 @@ describe('Notification Service integration tests', () => {
     expect(gmailOpts.auth).toEqual({ user: 'demo@gmail.com', pass: 'app-pass-value' });
     expect(gmailOpts.greetingTimeout).toBe(15000);
     expect(gmailOpts.socketTimeout).toBe(20000);
+  });
+
+  it('createMailTransport supports Brevo and Resend HTTPS APIs for cloud hosts blocking SMTP', async () => {
+    expect(parseFromAddress('CineViet <hoang071006@gmail.com>')).toEqual({
+      name: 'CineViet',
+      email: 'hoang071006@gmail.com'
+    });
+    expect(parseFromAddress('plain@gmail.com')).toEqual({
+      name: 'CineViet',
+      email: 'plain@gmail.com'
+    });
+
+    const originalFetch = globalThis.fetch;
+    try {
+      const brevoCalls = [];
+      globalThis.fetch = vi.fn(async (url, init) => {
+        brevoCalls.push({ url, init, body: init?.body ? JSON.parse(init.body) : null });
+        return new Response(JSON.stringify({ messageId: '<brevo-msg-1>' }), {
+          status: 201,
+          headers: { 'content-type': 'application/json' }
+        });
+      });
+
+      const brevoEnv = loadNotificationEnv({
+        SERVICE_JWT_PUBLIC_KEY_BASE64: publicKeyBase64,
+        BREVO_API_KEY: 'xkeysib-test-key'
+      });
+      expect(getMailTransportMode(brevoEnv)).toBe('brevo');
+
+      const brevoTransport = createMailTransport(brevoEnv);
+      const brevoRes = await brevoTransport.sendMail({
+        from: 'CineViet <sender@gmail.com>',
+        to: 'user@gmail.com',
+        subject: 'OTP Test',
+        html: '<p>123456</p>',
+        attachments: [{ filename: 'ticket.png', content: Buffer.from('pngdata') }]
+      });
+      expect(brevoRes).toEqual({ messageId: '<brevo-msg-1>' });
+      expect(brevoCalls[0].url).toBe('https://api.brevo.com/v3/smtp/email');
+      expect(brevoCalls[0].init.headers['api-key']).toBe('xkeysib-test-key');
+      expect(brevoCalls[0].body.sender).toEqual({ name: 'CineViet', email: 'sender@gmail.com' });
+      expect(brevoCalls[0].body.to).toEqual([{ email: 'user@gmail.com' }]);
+      expect(brevoCalls[0].body.attachment).toEqual([
+        { name: 'ticket.png', content: Buffer.from('pngdata').toString('base64') }
+      ]);
+
+      const resendCalls = [];
+      globalThis.fetch = vi.fn(async (url, init) => {
+        resendCalls.push({ url, init, body: init?.body ? JSON.parse(init.body) : null });
+        return new Response(JSON.stringify({ id: 're_123' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' }
+        });
+      });
+
+      const resendEnv = loadNotificationEnv({
+        SERVICE_JWT_PUBLIC_KEY_BASE64: publicKeyBase64,
+        RESEND_API_KEY: 're_test_key'
+      });
+      expect(getMailTransportMode(resendEnv)).toBe('resend');
+
+      const resendTransport = createMailTransport(resendEnv);
+      const resendRes = await resendTransport.sendMail({
+        from: 'CineViet <onboarding@resend.dev>',
+        to: 'user@gmail.com',
+        subject: 'Resend OTP',
+        html: '<p>654321</p>'
+      });
+      expect(resendRes).toEqual({ messageId: 're_123' });
+      expect(resendCalls[0].url).toBe('https://api.resend.com/emails');
+      expect(resendCalls[0].init.headers.authorization).toBe('Bearer re_test_key');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
