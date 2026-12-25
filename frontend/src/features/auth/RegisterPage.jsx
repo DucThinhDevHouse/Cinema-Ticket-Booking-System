@@ -9,6 +9,7 @@ import { apiRequest } from '@/lib/apiClient.js';
 import { Card } from '@/components/ui/Card.jsx';
 import { Input } from '@/components/ui/Input.jsx';
 import { Button } from '@/components/ui/Button.jsx';
+import GoogleSignInButton from '@/components/auth/GoogleSignInButton.jsx';
 
 const registerSchema = z
   .object({
@@ -29,10 +30,11 @@ const registerSchema = z
   });
 
 export default function RegisterPage() {
-  const { register: registerAccount } = useAuth();
+  const { register: registerAccount, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [serverError, setServerError] = useState(null);
   const [successInfo, setSuccessInfo] = useState(null);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   const {
     register,
@@ -65,6 +67,23 @@ export default function RegisterPage() {
       body: { token: successInfo.verificationToken },
     });
     navigate('/login');
+  };
+
+  const handleGoogleCredential = async (credential) => {
+    setServerError(null);
+    setIsGoogleLoading(true);
+    try {
+      const data = await loginWithGoogle(credential);
+      if (data.user.role === 'admin' || data.user.role === 'manager') {
+        navigate('/admin', { replace: true });
+      } else {
+        navigate('/profile', { replace: true });
+      }
+    } catch (err) {
+      setServerError(err.message || 'Đăng ký Google thất bại');
+    } finally {
+      setIsGoogleLoading(false);
+    }
   };
 
   return (
@@ -150,9 +169,16 @@ export default function RegisterPage() {
               )}
             </div>
 
-            <Button type="submit" className="w-full" disabled={isSubmitting}>
+            <Button type="submit" className="w-full" disabled={isSubmitting || isGoogleLoading}>
               {isSubmitting ? 'Đang xử lý...' : 'Đăng ký'}
             </Button>
+
+            <GoogleSignInButton
+              text="signup_with"
+              onCredential={handleGoogleCredential}
+              onError={(msg) => setServerError(msg)}
+              disabled={isSubmitting || isGoogleLoading}
+            />
           </form>
         )}
 
