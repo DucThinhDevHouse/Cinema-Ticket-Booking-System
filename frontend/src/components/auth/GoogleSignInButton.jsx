@@ -3,7 +3,12 @@ import { useEffect, useRef, useState } from 'react';
 const GSI_SCRIPT_ID = 'google-identity-services';
 const GSI_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 
-export default function GoogleSignInButton({ onCredential, onError, disabled = false }) {
+export default function GoogleSignInButton({
+  onCredential,
+  onError,
+  disabled = false,
+  text = 'signin_with',
+}) {
   const containerRef = useRef(null);
   const onCredentialRef = useRef(onCredential);
   const onErrorRef = useRef(onError);
@@ -37,7 +42,7 @@ export default function GoogleSignInButton({ onCredential, onError, disabled = f
         theme: 'outline',
         size: 'large',
         width: containerRef.current.offsetWidth || 360,
-        text: 'signin_with',
+        text,
         shape: 'rectangular',
         locale: 'vi',
       });
@@ -73,7 +78,7 @@ export default function GoogleSignInButton({ onCredential, onError, disabled = f
       script?.removeEventListener('load', handleLoad);
       script?.removeEventListener('error', handleError);
     };
-  }, [clientId]);
+  }, [clientId, text]);
 
   if (!clientId) {
     return null;
