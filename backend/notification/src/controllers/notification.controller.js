@@ -96,7 +96,8 @@ export function createNotificationController({ transporter, mailFrom }) {
             {
               filename: `ticket-${data.bookingCode}.png`,
               content: qrBuffer,
-              contentType: 'image/png'
+              contentType: 'image/png',
+              cid: 'ticket-qr'
             }
           ]
         });

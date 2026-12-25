@@ -140,19 +140,34 @@ function createResendTransport(env) {
     },
 
     async sendMail({ from, to, subject, html, text, attachments = [] }) {
+      let renderedHtml = html ? String(html) : '';
+      const mappedAttachments = Array.isArray(attachments)
+        ? attachments.map((att) => {
+            const item = {
+              filename: att.filename || 'attachment.bin',
+              content: toBase64Content(att.content)
+            };
+            if (att.cid) {
+              item.content_id = att.cid;
+              renderedHtml = renderedHtml.replace(
+                /src="data:image\/png;base64,[^"]+"/i,
+                `src="cid:${att.cid}"`
+              );
+            }
+            return item;
+          })
+        : [];
+
       const body = {
         from: String(from || '').trim(),
         to: Array.isArray(to) ? to : [String(to || '').trim()],
         subject: String(subject || ''),
-        ...(html ? { html: String(html) } : {}),
+        ...(renderedHtml ? { html: renderedHtml } : {}),
         ...(text ? { text: String(text) } : {})
       };
 
-      if (Array.isArray(attachments) && attachments.length > 0) {
-        body.attachments = attachments.map((att) => ({
-          filename: att.filename || 'attachment.bin',
-          content: toBase64Content(att.content)
-        }));
+      if (mappedAttachments.length > 0) {
+        body.attachments = mappedAttachments;
       }
 
       const res = await fetch('https://api.resend.com/emails', {
