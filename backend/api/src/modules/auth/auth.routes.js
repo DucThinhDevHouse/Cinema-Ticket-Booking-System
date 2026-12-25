@@ -22,6 +22,7 @@ import {
   setRefreshCookie,
   signAccessToken,
   toUserDto,
+  verifyGoogleIdToken,
   verifyPassword,
 } from './auth.service.js';
 import { dispatchVerificationEmail } from '../webhooks/payment-webhook.routes.js';
@@ -44,6 +45,10 @@ const registerSchema = z.object({
 const loginSchema = z.object({
   email: z.string().trim().email('Email không hợp lệ'),
   password: z.string().min(1, 'Vui lòng nhập mật khẩu'),
+});
+
+const googleLoginSchema = z.object({
+  credential: z.string().min(20, 'Google ID token không hợp lệ'),
 });
 
 const verifyEmailSchema = z.object({
@@ -74,9 +79,10 @@ const updateProfileSchema = z.object({
     .or(z.literal('')),
 });
 
-export function createAuthRouter(store) {
+export function createAuthRouter(store, options = {}) {
   const router = express.Router();
   const isProd = process.env.NODE_ENV === 'production';
+  const verifyGoogle = options.verifyGoogleToken || verifyGoogleIdToken;
 
   // POST /api/v1/auth/register
   router.post(
@@ -193,6 +199,67 @@ export function createAuthRouter(store) {
       await store.logAudit({
         userId: user.id,
         action: 'auth.login',
+        resource: 'user',
+        resourceId: user.id,
+        ipAddress: req.ip,
+      });
+
+      res.json({
+        data: {
+          accessToken,
+          expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+          user: toUserDto(user),
+        },
+      });
+    }
+  );
+
+  // POST /api/v1/auth/google — Sign in / Sign up via Google ID Token
+  router.post(
+    '/auth/google',
+    authLimiter,
+    cacheControl('no-store'),
+    validateBody(googleLoginSchema),
+    async (req, res) => {
+      const profile = await verifyGoogle(req.body.credential);
+      let user = await store.findUserByEmail(profile.email);
+
+      if (user) {
+        if (user.isLocked) {
+          throw new ForbiddenError('Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.');
+        }
+        if (!user.isVerified) {
+          user = await store.updateUser(user.id, { isVerified: true });
+        }
+      } else {
+        const randomPasswordHash = await hashPassword(generateOpaqueToken());
+        user = await store.createUser({
+          email: profile.email,
+          passwordHash: randomPasswordHash,
+          fullName: profile.fullName,
+          phone: null,
+          role: 'customer',
+          isVerified: true,
+        });
+      }
+
+      const accessToken = await signAccessToken(user);
+      const rawRefresh = generateOpaqueToken();
+      const familyId = crypto.randomUUID();
+      await store.createRefreshToken({
+        userId: user.id,
+        familyId,
+        tokenHash: hashOpaqueToken(rawRefresh),
+        expiresAt: new Date(Date.now() + REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000),
+        userAgent: req.get('User-Agent'),
+        ipAddress: req.ip,
+      });
+
+      setRefreshCookie(res, rawRefresh);
+
+      await store.logAudit({
+        userId: user.id,
+        action: 'auth.google_login',
         resource: 'user',
         resourceId: user.id,
         ipAddress: req.ip,

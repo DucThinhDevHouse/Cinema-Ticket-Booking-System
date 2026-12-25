@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import bcrypt from 'bcrypt';
-import { SignJWT, jwtVerify } from 'jose';
-import { UnauthorizedError } from '../../errors/app-error.js';
+import { SignJWT, createRemoteJWKSet, jwtVerify } from 'jose';
+import { BadRequestError, UnauthorizedError } from '../../errors/app-error.js';
+
+const GOOGLE_JWKS = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
 
 export const REFRESH_COOKIE_NAME = 'cinema_refresh_token';
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60; // 15 minutes
@@ -72,6 +74,34 @@ export async function verifyAccessToken(token) {
     return payload;
   } catch {
     throw new UnauthorizedError('Token hết hạn hoặc không hợp lệ');
+  }
+}
+
+export async function verifyGoogleIdToken(credential, options = {}) {
+  const clientId = options.clientId ?? process.env.GOOGLE_CLIENT_ID;
+  if (!clientId) {
+    throw new BadRequestError('Đăng nhập Google chưa được cấu hình trên máy chủ');
+  }
+
+  try {
+    const { payload } = await jwtVerify(credential, options.jwks || GOOGLE_JWKS, {
+      algorithms: ['RS256'],
+      issuer: ['https://accounts.google.com', 'accounts.google.com'],
+      audience: clientId,
+    });
+    if (!payload.email || payload.email_verified !== true) {
+      throw new UnauthorizedError('Tài khoản Google chưa xác thực email');
+    }
+    return {
+      email: String(payload.email).trim().toLowerCase(),
+      fullName: String(payload.name || payload.email.split('@')[0]).trim().slice(0, 120),
+      googleSub: String(payload.sub || ''),
+    };
+  } catch (err) {
+    if (err instanceof UnauthorizedError || err instanceof BadRequestError) {
+      throw err;
+    }
+    throw new UnauthorizedError('Google ID token không hợp lệ hoặc đã hết hạn');
   }
 }
 

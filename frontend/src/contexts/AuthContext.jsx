@@ -54,6 +54,18 @@ export function AuthProvider({ children }) {
     [setSession]
   );
 
+  const loginWithGoogle = useCallback(
+    async (credential) => {
+      const res = await apiRequest('/auth/google', {
+        method: 'POST',
+        body: { credential },
+      });
+      setSession(res.data.user, res.data.accessToken);
+      return res.data;
+    },
+    [setSession]
+  );
+
   const register = useCallback(async (payload) => {
     const res = await apiRequest('/auth/register', {
       method: 'POST',
@@ -76,13 +88,14 @@ export function AuthProvider({ children }) {
       isAuthenticated: Boolean(user),
       isLoading,
       login,
+      loginWithGoogle,
       register,
       logout,
       refreshSession,
       setSession,
       clearSession,
     }),
-    [user, isLoading, login, register, logout, refreshSession, setSession, clearSession]
+    [user, isLoading, login, loginWithGoogle, register, logout, refreshSession, setSession, clearSession]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -96,6 +109,7 @@ export function useAuth() {
       isAuthenticated: false,
       isLoading: false,
       login: async () => {},
+      loginWithGoogle: async () => {},
       register: async () => {},
       logout: async () => {},
       refreshSession: async () => null,
