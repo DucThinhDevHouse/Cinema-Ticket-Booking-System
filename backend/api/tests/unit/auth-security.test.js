@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import {
   generateOpaqueToken,
   hashOpaqueToken,
@@ -6,11 +7,12 @@ import {
   signAccessToken,
   toUserDto,
   verifyAccessToken,
+  verifyGoogleIdToken,
   verifyPassword,
 } from '../../src/modules/auth/auth.service.js';
 import { authorize, scopeToCinema } from '../../src/middlewares/auth.js';
 import { verifyOrigin } from '../../src/middlewares/csrf.js';
-import { ForbiddenError, UnauthorizedError } from '../../src/errors/app-error.js';
+import { BadRequestError, ForbiddenError, UnauthorizedError } from '../../src/errors/app-error.js';
 
 describe('Auth service & security middlewares (unit)', () => {
   it('hashes and verifies passwords with bcrypt', async () => {
@@ -104,5 +106,58 @@ describe('Auth service & security middlewares (unit)', () => {
 
     const evilReq = { get: (h) => (h === 'Origin' ? 'https://evil.example' : undefined) };
     expect(() => verifyOrigin(evilReq, {}, vi.fn())).toThrow(ForbiddenError);
+  });
+
+  it('verifyGoogleIdToken validates RS256 Google JWT and rejects unverified or misconfigured tokens', async () => {
+    await expect(verifyGoogleIdToken('dummy.jwt.token', { clientId: '' })).rejects.toThrow(
+      BadRequestError
+    );
+
+    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const jwk = await exportJWK(publicKey);
+    jwk.kid = 'test-google-kid';
+    const localJwks = createLocalJWKSet({ keys: [jwk] });
+    const clientId = 'test-client-id.apps.googleusercontent.com';
+
+    const validToken = await new SignJWT({
+      email: 'GoogleUser@Gmail.com',
+      email_verified: true,
+      name: 'Google User',
+    })
+      .setProtectedHeader({ alg: 'RS256', kid: 'test-google-kid' })
+      .setIssuer('https://accounts.google.com')
+      .setAudience(clientId)
+      .setSubject('google-sub-123')
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(privateKey);
+
+    const profile = await verifyGoogleIdToken(validToken, { clientId, jwks: localJwks });
+    expect(profile).toEqual({
+      email: 'googleuser@gmail.com',
+      fullName: 'Google User',
+      googleSub: 'google-sub-123',
+    });
+
+    const unverifiedToken = await new SignJWT({
+      email: 'unverified@gmail.com',
+      email_verified: false,
+      name: 'Unverified',
+    })
+      .setProtectedHeader({ alg: 'RS256', kid: 'test-google-kid' })
+      .setIssuer('https://accounts.google.com')
+      .setAudience(clientId)
+      .setSubject('google-sub-456')
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(privateKey);
+
+    await expect(
+      verifyGoogleIdToken(unverifiedToken, { clientId, jwks: localJwks })
+    ).rejects.toThrow(UnauthorizedError);
+
+    await expect(
+      verifyGoogleIdToken(validToken, { clientId: 'wrong-aud', jwks: localJwks })
+    ).rejects.toThrow(UnauthorizedError);
   });
 });

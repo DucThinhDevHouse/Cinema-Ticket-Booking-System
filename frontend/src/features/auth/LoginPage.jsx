@@ -9,6 +9,7 @@ import { apiRequest } from '@/lib/apiClient.js';
 import { Card } from '@/components/ui/Card.jsx';
 import { Input } from '@/components/ui/Input.jsx';
 import { Button } from '@/components/ui/Button.jsx';
+import GoogleSignInButton from '@/components/auth/GoogleSignInButton.jsx';
 
 const loginSchema = z.object({
   email: z.string().trim().email('Email không hợp lệ'),
@@ -16,12 +17,13 @@ const loginSchema = z.object({
 });
 
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [serverError, setServerError] = useState(null);
   const [verifyNotice, setVerifyNotice] = useState(null);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
 
   useEffect(() => {
     const verifyToken = searchParams.get('verifyToken');
@@ -54,20 +56,37 @@ export default function LoginPage() {
     defaultValues: { email: '', password: '' },
   });
 
+  const redirectAfterLogin = (user) => {
+    const from = location.state?.from;
+    if (from) {
+      navigate(from, { replace: true });
+    } else if (user.role === 'admin' || user.role === 'manager') {
+      navigate('/admin', { replace: true });
+    } else {
+      navigate('/profile', { replace: true });
+    }
+  };
+
   const onSubmit = async (values) => {
     setServerError(null);
     try {
       const data = await login(values);
-      const from = location.state?.from;
-      if (from) {
-        navigate(from, { replace: true });
-      } else if (data.user.role === 'admin' || data.user.role === 'manager') {
-        navigate('/admin', { replace: true });
-      } else {
-        navigate('/profile', { replace: true });
-      }
+      redirectAfterLogin(data.user);
     } catch (err) {
       setServerError(err.message || 'Đăng nhập thất bại');
+    }
+  };
+
+  const handleGoogleCredential = async (credential) => {
+    setServerError(null);
+    setIsGoogleLoading(true);
+    try {
+      const data = await loginWithGoogle(credential);
+      redirectAfterLogin(data.user);
+    } catch (err) {
+      setServerError(err.message || 'Đăng nhập Google thất bại');
+    } finally {
+      setIsGoogleLoading(false);
     }
   };
 
@@ -129,10 +148,16 @@ export default function LoginPage() {
             )}
           </div>
 
-          <Button type="submit" className="w-full" disabled={isSubmitting}>
+          <Button type="submit" className="w-full" disabled={isSubmitting || isGoogleLoading}>
             {isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </Button>
         </form>
+
+        <GoogleSignInButton
+          onCredential={handleGoogleCredential}
+          onError={(msg) => setServerError(msg)}
+          disabled={isSubmitting || isGoogleLoading}
+        />
 
         <p className="mt-6 text-center text-sm text-slate-600">
           Chưa có tài khoản?{' '}
